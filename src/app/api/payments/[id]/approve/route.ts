@@ -35,7 +35,14 @@ export async function POST(
           account_number,
           email,
           pppoe_username,
-          plan_id
+          status,
+          due_date,
+          plan_id,
+          plans (
+            id,
+            speed,
+            monthly_fee
+          )
         ),
         bills (
           billing_period_start,
@@ -74,16 +81,44 @@ export async function POST(
       if (billError) throw billError;
     }
 
-    // Immediately restore customer status & MikroTik profile upon approval
-    // Pass plan_id so the PPPoE profile is updated to the plan the customer paid for
-    const { restoreCustomer } = await import("@/src/lib/customer-service");
-    await restoreCustomer(payment.customer_id, payment.customers?.plan_id ?? undefined);
+    // Cast Supabase nested relations (handles both object and array from Supabase joins)
+    const rawCustomer = payment.customers as any;
+    const cust = Array.isArray(rawCustomer) ? rawCustomer[0] : rawCustomer;
+    const rawBill = payment.bills as any;
+    const bill = Array.isArray(rawBill) ? rawBill[0] : rawBill;
+
+    // Check if customer was already renewed on receipt submission (status === 'active')
+    // If not active, or if due date is still expired, restore them now as a fallback
+    const isOverdue = cust?.due_date && new Date(cust.due_date).getTime() <= Date.now();
+    if (cust?.status !== "active" || isOverdue) {
+      const { restoreCustomer } = await import("@/src/lib/customer-service");
+
+      let planIdToRestore: string | undefined = cust?.plan_id ?? undefined;
+      const rawPlans = cust?.plans;
+      const customerPlan = Array.isArray(rawPlans) ? rawPlans[0] : rawPlans;
+      if (!customerPlan || customerPlan?.speed === "Expired-Profile") {
+        const { data: matchingPlan } = await supabase
+          .from("plans")
+          .select("id")
+          .eq("monthly_fee", payment.amount_paid)
+          .neq("speed", "Expired-Profile")
+          .limit(1)
+          .maybeSingle();
+
+        if (matchingPlan) {
+          planIdToRestore = matchingPlan.id;
+        }
+      }
+
+      await restoreCustomer(payment.customer_id, planIdToRestore);
+      console.log(`[Approve Payment] Restored customer ${cust?.full_name} (${payment.customer_id})`);
+    } else {
+      console.log(`[Approve Payment] Customer ${cust?.full_name} is already active. Skipping duplicate due date extension.`);
+    }
 
     // Send payment confirmation email to the customer (non-blocking)
-    if (payment.customers?.email) {
+    if (cust?.email) {
       try {
-        const cust = payment.customers;
-        const bill = payment.bills;
         await sendPaymentConfirmedToCustomer({
           customerName: cust.full_name,
           customerEmail: cust.email,

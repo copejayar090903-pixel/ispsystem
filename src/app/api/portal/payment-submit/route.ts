@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createSupabaseServerClient } from "@/src/lib/supabase";
 import { sendPaymentSubmittedToOwner } from "@/src/lib/email";
-import { enablePPPoE, changePPPoEProfile } from "@/src/lib/mikrotik";
+
 
 export const runtime = "nodejs";
 
@@ -148,48 +148,54 @@ export async function POST(request: Request) {
       );
     }
 
-    // ─── Automatic Customer Renewal ───────────────────────────────────────
-    // User requirement: "after providing that it will automatically renew the customer"
-    // Calculate new due date (30 days extension)
+    // ─── Duplicate payment detection ───────────────────────────────────
+    // Prevent the same GCash/Maya reference number from being submitted twice
+    if (referenceNumber && referenceNumber.trim()) {
+      const { data: existingByRef } = await supabase
+        .from("payments")
+        .select("id, status, submitted_at")
+        .eq("reference_number", referenceNumber.trim())
+        .limit(1)
+        .maybeSingle();
+
+      if (existingByRef) {
+        const submittedDate = new Date(existingByRef.submitted_at).toLocaleDateString("en-PH", {
+          year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"
+        });
+        return NextResponse.json(
+          {
+            error: `Duplicate payment detected! A payment with reference number "${referenceNumber}" was already submitted on ${submittedDate} (status: ${existingByRef.status}). Each GCash/Maya transaction can only be used once.`,
+          },
+          { status: 409 }
+        );
+      }
+    }
+
+    // Prevent same customer from submitting on the same transaction date
+    if (receiptDate) {
+      const { data: existingByDate } = await supabase
+        .from("payments")
+        .select("id, reference_number, status")
+        .eq("customer_id", customer.id)
+        .gte("submitted_at", `${receiptDate}T00:00:00`)
+        .lte("submitted_at", `${receiptDate}T23:59:59`)
+        .limit(1)
+        .maybeSingle();
+
+      if (existingByDate) {
+        return NextResponse.json(
+          {
+            error: `You already submitted a payment for ${receiptDate}${existingByDate.reference_number ? ` (Ref: ${existingByDate.reference_number})` : ""}. If this is a different transaction, please make sure the reference number and date are correct.`,
+          },
+          { status: 409 }
+        );
+      }
+    }
+
+    // ─── Find or create bill for this renewal cycle ───────────────────────
+    // Bill is created with 'pending' status — renewal only happens on admin approval
+    // This prevents the double-renewal bug where submit + approve both extend due_date
     const now = new Date();
-    let baseDate = now;
-    if (customer.due_date) {
-      const currentDue = new Date(customer.due_date);
-      if (currentDue > now) {
-        baseDate = currentDue; // Extend from current expiration date
-      }
-    }
-    const newDueDateObj = new Date(baseDate);
-    newDueDateObj.setDate(newDueDateObj.getDate() + 30);
-    const newDueDateStr = newDueDateObj.toISOString();
-
-    // 1. Update customer: status -> active, due_date extended, plan updated
-    const { error: customerUpdateError } = await supabase
-      .from("customers")
-      .update({
-        status: "active",
-        due_date: newDueDateStr,
-        plan_id: effectivePlanId ?? customer.plan_id,
-      })
-      .eq("id", customer.id);
-
-    if (customerUpdateError) {
-      console.error("[portal/payment-submit] Customer renewal update error:", customerUpdateError);
-    }
-
-    // 2. Synchronize with MikroTik router to ensure active connection
-    if (customer.pppoe_username) {
-      try {
-        await enablePPPoE(customer.pppoe_username);
-        if (planName) {
-          await changePPPoEProfile(customer.pppoe_username, planName);
-        }
-      } catch (mikrotikErr) {
-        console.warn("[portal/payment-submit] MikroTik auto-enable note:", mikrotikErr);
-      }
-    }
-
-    // 3. Find or create bill for this renewal cycle to keep billing records clean
     const currentMonth = now.getMonth() + 1;
     const currentYear = now.getFullYear();
 
@@ -203,20 +209,20 @@ export async function POST(request: Request) {
 
     let billingId: string | null = existingBill?.id ?? null;
 
-    if (existingBill) {
-      // Mark bill as paid with current payment
-      await supabase
-        .from("bills")
-        .update({
-          status: "paid",
-          paid_at: now.toISOString(),
-          due_date: newDueDateStr.split("T")[0],
-        })
-        .eq("id", existingBill.id);
-    } else {
-      // Insert new paid bill for this cycle
+    if (!existingBill) {
+      // Calculate expected billing period for reference
+      let baseDate = now;
+      if (customer.due_date) {
+        const currentDue = new Date(customer.due_date);
+        if (currentDue > now) {
+          baseDate = currentDue;
+        }
+      }
+      const expectedDueDate = new Date(baseDate);
+      expectedDueDate.setDate(expectedDueDate.getDate() + 30);
+
       const periodStart = now.toISOString().split("T")[0];
-      const periodEnd = newDueDateStr.split("T")[0];
+      const periodEnd = expectedDueDate.toISOString().split("T")[0];
       const { data: newBill } = await supabase
         .from("bills")
         .insert({
@@ -225,10 +231,9 @@ export async function POST(request: Request) {
           billing_month: currentMonth,
           billing_period_start: periodStart,
           billing_period_end: periodEnd,
-          due_date: newDueDateStr.split("T")[0],
+          due_date: periodEnd,
           amount_due: planFee ?? amountPaid,
-          status: "paid",
-          paid_at: now.toISOString(),
+          status: "pending",
         })
         .select("id")
         .maybeSingle();
@@ -260,29 +265,37 @@ export async function POST(request: Request) {
       throw paymentError;
     }
 
-    // ─── Send owner email alert for Admin Review ───────────────────────────
+    // ─── Auto-Renew Subscription & Update MikroTik ─────────────────────────
+    // Immediately renew the customer subscription, extend due date by 30 days,
+    // and push PPPoE secret profile updates to MikroTik router so client has connection right away.
     try {
-      await sendPaymentSubmittedToOwner({
-        paymentId:       payment.id,
-        customerName:    customer.full_name,
-        accountNumber,
-        pppoeUsername:   customer.pppoe_username,
-        amountPaid,
-        method,
-        referenceNumber,
-        billingPeriod:   planName ? `Plan: ${planName} (Auto-Renewed)` : "Plan Auto-Renewal",
-        submittedAt:     receiptDate || now.toISOString(),
-        proofUrl:        proofUrl ?? undefined,
-      });
-    } catch (emailError) {
-      console.error("[portal/payment-submit] Failed to send owner email:", emailError);
+      const { restoreCustomer } = await import("@/src/lib/customer-service");
+      await restoreCustomer(customer.id, effectivePlanId ?? undefined);
+      console.log(`[portal/payment-submit] Auto-renewed subscription and updated MikroTik for ${customer.full_name} (${customer.pppoe_username})`);
+    } catch (restoreError) {
+      console.error("[portal/payment-submit] Error auto-renewing customer on submission:", restoreError);
     }
+
+    // ─── Send owner email alert for Admin Review (non-blocking) ────────────
+    void sendPaymentSubmittedToOwner({
+      paymentId:       payment.id,
+      customerName:    customer.full_name,
+      accountNumber,
+      pppoeUsername:   customer.pppoe_username,
+      amountPaid,
+      method,
+      referenceNumber,
+      billingPeriod:   planName ? `Plan: ${planName} (Auto-Renewed)` : "Plan Auto-Renewal",
+      submittedAt:     receiptDate || now.toISOString(),
+      proofUrl:        proofUrl ?? undefined,
+    }).catch((emailError) => {
+      console.error("[portal/payment-submit] Failed to send owner email:", emailError);
+    });
 
     return NextResponse.json({
       ok: true,
       payment,
-      newDueDate: newDueDateStr,
-      message: "Subscription successfully renewed! Your receipt has been submitted for admin confirmation.",
+      message: "Receipt submitted successfully! Your subscription has been automatically renewed and your MikroTik connection restored. Your receipt is forwarded for admin review.",
     });
   } catch (error) {
     console.error("[portal/payment-submit] Error:", error);

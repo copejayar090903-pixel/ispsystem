@@ -384,7 +384,7 @@ export default function CustomersPage() {
                 console.error("Failed to disconnect user on expiration:", err);
               }
 
-              // Mark the customer status as unpaid and their plan to Expired-Profile in Supabase
+              // Mark the customer status as unpaid in Supabase while preserving their subscribed plan_id
               const payload = {
                 id: customer.id,
                 account_number: customer.account_number,
@@ -392,7 +392,7 @@ export default function CustomersPage() {
                 contact_number: customer.contact_number,
                 email: customer.email,
                 pppoe_username: customer.pppoe_username,
-                plan_id: expiredPlan?.id || customer.plan_id,
+                plan_id: customer.plan_id,
                 status: "unpaid",
                 address: customer.address,
                 installation_date: customer.installation_date,

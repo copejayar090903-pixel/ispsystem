@@ -144,8 +144,8 @@ export default function CustomerPortalPage() {
       const now    = new Date().getTime();
       const diff   = target - now;
       if (diff < 0) {
-        const abs = Math.abs(diff);
-        setTimeLeft({ days: Math.floor(abs / 86400000), hours: Math.floor((abs % 86400000) / 3600000), minutes: Math.floor((abs % 3600000) / 60000), seconds: Math.floor((abs % 60000) / 1000), isOverdue: true });
+        // Expired — freeze at zero, stop counting
+        setTimeLeft({ days: 0, hours: 0, minutes: 0, seconds: 0, isOverdue: true });
       } else {
         setTimeLeft({ days: Math.floor(diff / 86400000), hours: Math.floor((diff % 86400000) / 3600000), minutes: Math.floor((diff % 3600000) / 60000), seconds: Math.floor((diff % 60000) / 1000), isOverdue: false });
       }
@@ -179,8 +179,8 @@ export default function CustomerPortalPage() {
     return () => window.removeEventListener("paste", handlePaste);
   }, [showRenewal, customerData]);
 
+  // Pre-load plans on mount so plans are instantly available
   useEffect(() => {
-    if (!customerData) return;
     const load = async () => {
       setPlansLoading(true);
       try {
@@ -189,11 +189,6 @@ export default function CustomerPortalPage() {
         if (res.ok && data.plans) {
           const filtered = data.plans.filter((p: CustomerPlan) => p.speed !== "Expired-Profile");
           setPlans(filtered);
-          const current = filtered.find((p: CustomerPlan) => p.id === customerData.plan_id);
-          if (current) {
-            setSelectedPlan(current);
-            setAmountPaid(String(current.monthly_fee));
-          }
         }
       } catch {
         toast.error("Failed to load plans.");
@@ -202,7 +197,17 @@ export default function CustomerPortalPage() {
       }
     };
     void load();
-  }, [customerData]);
+  }, []);
+
+  // Auto-select customer's plan once customerData is loaded
+  useEffect(() => {
+    if (!customerData || plans.length === 0) return;
+    const current = plans.find((p: CustomerPlan) => p.id === customerData.plan_id);
+    if (current && !selectedPlan) {
+      setSelectedPlan(current);
+      setAmountPaid(String(current.monthly_fee));
+    }
+  }, [customerData, plans, selectedPlan]);
 
   const isLocked =
     customerData?.status === "suspended" ||

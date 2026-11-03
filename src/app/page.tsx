@@ -56,6 +56,7 @@ type CustomerData = {
   pppoe_username: string;
   status: string;
   due_date: string;
+  plan_id?: string;
   plans?: CustomerPlan;
 };
 
@@ -174,12 +175,8 @@ export default function Home() {
       const difference = target - now;
 
       if (difference < 0) {
-        const absDiff = Math.abs(difference);
-        const d = Math.floor(absDiff / (1000 * 60 * 60 * 24));
-        const h = Math.floor((absDiff % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
-        const m = Math.floor((absDiff % (1000 * 60 * 60)) / (1000 * 60));
-        const s = Math.floor((absDiff % (1000 * 60)) / 1000);
-        setTimeLeft({ days: d, hours: h, minutes: m, seconds: s, isOverdue: true });
+        // Expired — freeze at zero, stop counting
+        setTimeLeft({ days: 0, hours: 0, minutes: 0, seconds: 0, isOverdue: true });
       } else {
         const d = Math.floor(difference / (1000 * 60 * 60 * 24));
         const h = Math.floor((difference % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
@@ -228,7 +225,7 @@ export default function Home() {
     currentBill?.status === "suspended";
 
   const fetchPlans = async () => {
-    setPlansLoading(true);
+    if (plans.length === 0) setPlansLoading(true);
     try {
       const res = await fetch("/api/plans");
       const data = await res.json();
@@ -241,6 +238,22 @@ export default function Home() {
       setPlansLoading(false);
     }
   };
+
+  // Pre-load plans on initial render so there is zero waiting time when clicking renew
+  useEffect(() => {
+    void fetchPlans();
+  }, []);
+
+  // Auto-select customer's plan once loaded
+  useEffect(() => {
+    if (customerData && plans.length > 0 && !selectedPlan) {
+      const current = plans.find((p) => p.id === (customerData.plan_id || customerData.plans?.id));
+      if (current) {
+        setSelectedPlan(current);
+        setRenewalAmount(String(current.monthly_fee));
+      }
+    }
+  }, [customerData, plans, selectedPlan]);
 
   const handleLookup = async () => {
     if (!accountNumber.trim()) {

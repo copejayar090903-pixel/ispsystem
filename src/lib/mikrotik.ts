@@ -193,10 +193,7 @@ async function withMikrotik<T>(handler: (connection: RouterConnection) => Promis
 }
 
 async function findPPPoESecret(connection: RouterConnection, username: string) {
-  const accounts = (await connection.write("/ppp/secret/print", [
-    `?name=${username}`,
-  ])) as PPPoESecret[];
-
+  const accounts = (await connection.write("/ppp/secret/print")) as PPPoESecret[];
   const account = accounts.find((secret) => secret.name === username);
 
   if (!account?.[".id"]) {
@@ -303,9 +300,7 @@ export async function getActivePPPoESessions() {
 
 export async function disconnectPPPoE(username: string) {
   return withMikrotik(async (connection) => {
-    const sessions = (await connection.write("/ppp/active/print", [
-      `?name=${username}`,
-    ])) as ActivePPPoESession[];
+    const sessions = (await connection.write("/ppp/active/print")) as ActivePPPoESession[];
     const session = sessions.find(
       (activeSession) => activeSession.name === username || activeSession.user === username,
     );
@@ -330,6 +325,50 @@ export async function changePPPoEProfile(username: string, profile: string) {
     ]);
 
     return { ok: true, username, profile };
+  });
+}
+
+/**
+ * Fast unified restoration on MikroTik in a SINGLE connection session:
+ * 1. Enables PPPoE secret if disabled
+ * 2. Sets PPPoE profile to the target profile
+ * 3. Kicks active session if currently online so client immediately reconnects on the new profile
+ */
+export async function syncPPPoECustomer(
+  username: string,
+  targetProfile: string,
+  shouldEnable = true
+) {
+  return withMikrotik(async (connection) => {
+    const account = await findPPPoESecret(connection, username);
+
+    // 1. Enable secret if disabled or requested
+    if (shouldEnable || account.disabled === "true") {
+      await connection.write("/ppp/secret/enable", [`=.id=${account[".id"]}`]);
+    }
+
+    // 2. Update profile if different or provided
+    if (targetProfile && account.profile !== targetProfile) {
+      await connection.write("/ppp/secret/set", [
+        `=.id=${account[".id"]}`,
+        `=profile=${targetProfile}`,
+      ]);
+    }
+
+    // 3. Disconnect active session if online to force immediate profile re-bind
+    try {
+      const sessions = (await connection.write("/ppp/active/print")) as ActivePPPoESession[];
+      const session = sessions.find(
+        (s) => s.name === username || s.user === username
+      );
+      if (session?.[".id"]) {
+        await connection.write("/ppp/active/remove", [`=.id=${session[".id"]}`]);
+      }
+    } catch {
+      // offline, ignore
+    }
+
+    return { ok: true, username, targetProfile };
   });
 }
 

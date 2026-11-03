@@ -159,16 +159,15 @@ export async function GET(req: NextRequest) {
           }
         } else {
           // ── OVERDUE (1–5 days past due) ────────────────────────────────────
-          // Update status to overdue, and update plan_id to expiredPlanId (if found)
-          const needsDbUpdate = customer.status !== "overdue" || (expiredPlanId && customer.plan_id !== expiredPlanId);
+          // Update status to overdue, MikroTik profile is throttled below
+          // Only update status — preserve the customer's real plan_id so renewal
+          // can restore the correct speed profile. MikroTik profile is changed
+          // separately below (to Expired-Profile) without touching the DB plan.
+          const needsDbUpdate = customer.status !== "overdue";
           if (needsDbUpdate) {
-            const updatePayload: any = { status: "overdue" };
-            if (expiredPlanId) {
-              updatePayload.plan_id = expiredPlanId;
-            }
             await supabase
               .from("customers")
-              .update(updatePayload)
+              .update({ status: "overdue" })
               .eq("id", customer.id);
           }
 

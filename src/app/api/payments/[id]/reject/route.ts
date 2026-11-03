@@ -49,9 +49,9 @@ export async function POST(
     if (error) throw error;
 
     // Send payment rejection email to the customer (non-blocking)
-    if (payment.customers?.email) {
+    const cust = payment.customers as any;
+    if (cust?.email) {
       try {
-        const cust = payment.customers;
         await sendPaymentRejectedToCustomer({
           customerName: cust.full_name,
           customerEmail: cust.email,

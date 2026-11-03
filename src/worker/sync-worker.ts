@@ -214,11 +214,12 @@ async function handleFullSync() {
           console.log(`[Worker] User ${customer.pppoe_username} is offline; skipped disconnection.`);
         }
 
+        // Only update status — preserve the customer's real plan_id so renewal
+        // can restore the correct speed profile.
         const { error } = await supabase
           .from("customers")
           .update({
             status: "unpaid",
-            plan_id: expiredPlan?.id || customer.plan_id,
           })
           .eq("id", customer.id);
 

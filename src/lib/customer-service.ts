@@ -4,6 +4,7 @@ import {
   enablePPPoE,
   disconnectPPPoE,
   MikrotikError,
+  syncPPPoECustomer,
 } from "@/src/lib/mikrotik";
 import { writeLog } from "@/src/lib/activity-log";
 import { cache } from "@/src/lib/redis";
@@ -42,8 +43,11 @@ export async function restoreCustomer(customerId: string, newPlanId?: string): P
     throw new Error(`Customer lookup failed during restoration: ${fetchError?.message ?? "Customer not found."}`);
   }
 
-  // If a new plan is being applied, update plan_id first and re-fetch the plan speed
-  let plan = customer.plans as any;
+  // Safely extract plan (handles both object and array from Supabase joins)
+  let rawPlan = customer.plans as any;
+  let plan = Array.isArray(rawPlan) ? rawPlan[0] : rawPlan;
+
+  // If a new plan is being applied, update plan_id first and fetch the new plan's details
   if (newPlanId && newPlanId !== customer.plan_id) {
     const { error: planUpdateError } = await supabase
       .from("customers")
@@ -51,66 +55,59 @@ export async function restoreCustomer(customerId: string, newPlanId?: string): P
       .eq("id", customerId);
 
     if (planUpdateError) {
-      throw new Error(`Failed to update customer plan: ${planUpdateError.message}`);
+      console.error(`[CustomerService] Failed to update customer plan: ${planUpdateError.message}`);
     }
 
     // Fetch the new plan's speed
-    const { data: newPlan, error: planFetchError } = await supabase
+    const { data: newPlan } = await supabase
       .from("plans")
       .select("id, speed")
       .eq("id", newPlanId)
-      .single();
+      .maybeSingle();
 
-    if (planFetchError || !newPlan) {
-      throw new Error(`Failed to fetch new plan details: ${planFetchError?.message ?? "Plan not found."}`);
+    if (newPlan) {
+      plan = newPlan;
+      console.log(`[CustomerService] Plan updated to ${newPlanId} (speed: ${newPlan.speed}) for ${customer.full_name}`);
+    }
+  }
+
+  // If plan is missing or still set to Expired-Profile, find the real subscribed plan
+  if (!plan?.speed || plan.speed === "Expired-Profile") {
+    if (customer.plan_id) {
+      const { data: directPlan } = await supabase
+        .from("plans")
+        .select("id, speed")
+        .eq("id", customer.plan_id)
+        .neq("speed", "Expired-Profile")
+        .maybeSingle();
+
+      if (directPlan?.speed) {
+        plan = directPlan;
+      }
     }
 
-    plan = newPlan;
-    console.log(`[CustomerService] Plan updated to ${newPlanId} (speed: ${newPlan.speed}) for ${customer.full_name}`);
-  }
-  const targetProfile = plan?.speed && plan.speed !== "Expired-Profile" ? plan.speed : "default";
+    // Fallback: look up first non-expired plan from plans table
+    if (!plan?.speed || plan.speed === "Expired-Profile") {
+      const { data: fallbackPlan } = await supabase
+        .from("plans")
+        .select("id, speed")
+        .neq("speed", "Expired-Profile")
+        .limit(1)
+        .maybeSingle();
 
+      if (fallbackPlan?.speed) {
+        plan = fallbackPlan;
+      }
+    }
+  }
+
+  const targetProfile = plan?.speed && plan.speed !== "Expired-Profile" ? plan.speed : "default";
   const pppoeUsername = customer.pppoe_username;
   const previousStatus = customer.status;
 
   console.log(`[CustomerService] Starting restoration for ${customer.full_name} (${pppoeUsername}). targetProfile: ${targetProfile}`);
 
-
-  // 2. Re-enable PPPoE secret on MikroTik if previously suspended
-  if (previousStatus === "suspended") {
-    try {
-      await enablePPPoE(pppoeUsername);
-      console.log(`[CustomerService] Enabled PPPoE secret on MikroTik for ${pppoeUsername}`);
-    } catch (mikrotikErr) {
-      if (mikrotikErr instanceof MikrotikError && mikrotikErr.code === "NOT_FOUND") {
-        console.warn(`[CustomerService] MikroTik secret not found for ${pppoeUsername} during enable.`);
-      } else {
-        throw mikrotikErr;
-      }
-    }
-  }
-
-  // 3. Change PPPoE speed profile back to the paid package
-  try {
-    await changePPPoEProfile(pppoeUsername, targetProfile);
-    console.log(`[CustomerService] Restored speed profile to ${targetProfile} for ${pppoeUsername}`);
-
-    // 4. Disconnect active session to force immediate profile reload
-    try {
-      await disconnectPPPoE(pppoeUsername);
-      console.log(`[CustomerService] Disconnected active session to force reconnect for ${pppoeUsername}`);
-    } catch {
-      console.log(`[CustomerService] Active session disconnect skipped for ${pppoeUsername} (offline)`);
-    }
-  } catch (mikrotikErr) {
-    if (mikrotikErr instanceof MikrotikError && mikrotikErr.code === "NOT_FOUND") {
-      console.warn(`[CustomerService] MikroTik secret not found for ${pppoeUsername} during profile restore.`);
-    } else {
-      throw mikrotikErr;
-    }
-  }
-
-  // 5. Calculate new due date (extend by 30 days from previous due date if in future, else 30 days from now)
+  // 2. Calculate new due date (extend by 30 days from previous due date if in future, else 30 days from now)
   let newDueDate: Date;
   const currentDueDate = customer.due_date ? new Date(customer.due_date) : null;
   if (currentDueDate && currentDueDate.getTime() > now.getTime()) {
@@ -120,11 +117,14 @@ export async function restoreCustomer(customerId: string, newPlanId?: string): P
   }
   const newDueDateStr = newDueDate.toISOString();
 
-  // 6. Update database record: status -> 'active', due_date -> newDueDate
+  // 3. Update database record: status -> 'active', due_date -> newDueDate
   const updatePayload: Record<string, any> = {
     status: "active",
     due_date: newDueDateStr,
   };
+  if (plan?.id && plan.id !== customer.plan_id && plan.speed !== "Expired-Profile") {
+    updatePayload.plan_id = plan.id;
+  }
 
   const { error: updateError } = await supabase
     .from("customers")
@@ -134,11 +134,27 @@ export async function restoreCustomer(customerId: string, newPlanId?: string): P
   if (updateError) {
     throw new Error(`Failed to update customer database record: ${updateError.message}`);
   }
+  console.log(`[CustomerService] Customer ${customer.full_name} marked active in DB. Due date: ${newDueDateStr.split("T")[0]}`);
 
-  // 7. Write to activity log
+  // 4. MikroTik synchronization in a single fast connection: Re-enable secret + Change speed profile + Disconnect session
+  let mikrotikNotes = "";
+  try {
+    const shouldEnable = previousStatus !== "active";
+    await syncPPPoECustomer(pppoeUsername, targetProfile, shouldEnable);
+    console.log(`[CustomerService] MikroTik restored in 1 session for ${pppoeUsername}: enabled=${shouldEnable}, profile=${targetProfile}`);
+  } catch (mikrotikErr) {
+    if (mikrotikErr instanceof MikrotikError && mikrotikErr.code === "NOT_FOUND") {
+      console.warn(`[CustomerService] MikroTik secret not found for ${pppoeUsername} during restore.`);
+    } else {
+      console.error(`[CustomerService] Error syncing MikroTik for ${pppoeUsername}:`, mikrotikErr);
+      mikrotikNotes += ` Router warning: ${mikrotikErr instanceof Error ? mikrotikErr.message : String(mikrotikErr)}.`;
+    }
+  }
+
+  // 5. Write to activity log
   await writeLog({
     event_type: "status_change",
-    description: `Restored ${customer.full_name} (${pppoeUsername}) to active. Speed profile set to ${targetProfile}. Next due date: ${newDueDateStr.split("T")[0]}.`,
+    description: `Restored ${customer.full_name} (${pppoeUsername}) to active. Speed profile set to ${targetProfile}. Next due date: ${newDueDateStr.split("T")[0]}.${mikrotikNotes ? ` [MikroTik Note:${mikrotikNotes}]` : ""}`,
     pppoe_username: pppoeUsername,
     customer_name: customer.full_name,
     metadata: {
@@ -146,10 +162,11 @@ export async function restoreCustomer(customerId: string, newPlanId?: string): P
       newStatus: "active",
       profile: targetProfile,
       newDueDate: newDueDateStr,
+      mikrotikNotes: mikrotikNotes || "OK",
     },
   });
 
-  // 8. Invalidate Redis cache
+  // 6. Invalidate Redis cache
   await cache.del("dashboard:stats");
   await cache.invalidatePattern("customers:*");
   console.log(`[CustomerService] Successfully activated & restored customer ${customer.full_name}. Caches invalidated.`);
