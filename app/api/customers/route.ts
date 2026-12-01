@@ -1,2 +1,2 @@
 export const runtime = "nodejs";
-export { POST, GET } from "../../../src/app/api/customers/route";
+export { POST, GET, DELETE } from "../../../src/app/api/customers/route";
