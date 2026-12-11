@@ -9,6 +9,9 @@ export type CustomerInsert = {
   email: string | null;
   installation_date: string | null;
   due_date: string | null;
+  olt_pon?: string | null;
+  olt_onu_id?: string | null;
+  olt_onu_serial?: string | null;
   pppoe_username: string;
   plan_id: string | null;
   status: "active" | "inactive" | "disconnected" | "overdue" | "suspended";

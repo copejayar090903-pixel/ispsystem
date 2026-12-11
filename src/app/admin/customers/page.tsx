@@ -56,6 +56,9 @@ type Customer = {
   installationDate?: string;
   status: string;
   address: string;
+  oltPon?: string;
+  oltOnuId?: string;
+  oltOnuSerial?: string;
   uptime?: string;
   ipAddress?: string;
   callerId?: string;
@@ -72,6 +75,9 @@ const customerSchema = z.object({
   address: z.string().optional(),
   installationDate: z.string().min(1, "Installed date is required"),
   dueDate: z.string().min(1, "Due date is required"),
+  oltPon: z.string().optional(),
+  oltOnuId: z.string().optional(),
+  oltOnuSerial: z.string().optional(),
 });
 
 type CustomerForm = z.infer<typeof customerSchema>;
@@ -172,6 +178,9 @@ export default function CustomersPage() {
       address: "",
       installationDate: "",
       dueDate: "",
+      oltPon: "",
+      oltOnuId: "",
+      oltOnuSerial: "",
     },
   });
 
@@ -456,6 +465,9 @@ export default function CustomersPage() {
         installationDate: customer.installation_date || "-",
         status: effectiveStatus,
         address: customer.address || "-",
+        oltPon: customer.olt_pon || "",
+        oltOnuId: customer.olt_onu_id || "",
+        oltOnuSerial: customer.olt_onu_serial || "",
         uptime: session?.uptime || (secret ? "Offline" : "Not Connected"),
         ipAddress: session?.address || "-",
         callerId: session?.["caller-id"] || "-",
@@ -573,6 +585,9 @@ export default function CustomersPage() {
       address: customer.address === "-" ? "" : customer.address,
       installationDate: customer.installationDate || new Date().toISOString().split("T")[0],
       dueDate: formatToDatetimeLocal(customer.dueDate),
+      oltPon: customer.oltPon || "",
+      oltOnuId: customer.oltOnuId || "",
+      oltOnuSerial: customer.oltOnuSerial || "",
     });
     setModalOpen(true);
   }
@@ -598,6 +613,9 @@ export default function CustomersPage() {
         address: values.address || null,
         installation_date: values.installationDate,
         due_date: values.dueDate ? new Date(values.dueDate).toISOString() : null,
+        olt_pon: values.oltPon?.trim() || null,
+        olt_onu_id: values.oltOnuId?.trim() || null,
+        olt_onu_serial: values.oltOnuSerial?.trim() || null,
       };
 
       const response = await fetch("/api/customers", {
@@ -734,7 +752,7 @@ export default function CustomersPage() {
             <Button variant="outline" onClick={() => void loadData()} disabled={loading}>
               Refresh Connections
             </Button>
-            <Button onClick={() => { setEditingCustomer(null); form.reset({ fullName: "", contactNumber: "", email: "", pppoeUsername: "", pppoePassword: "", plan: "", address: "", installationDate: new Date().toISOString().split("T")[0], dueDate: formatToDatetimeLocal(null) }); setModalOpen(true); }}>
+            <Button onClick={() => { setEditingCustomer(null); form.reset({ fullName: "", contactNumber: "", email: "", pppoeUsername: "", pppoePassword: "", plan: "", address: "", installationDate: new Date().toISOString().split("T")[0], dueDate: formatToDatetimeLocal(null), oltPon: "", oltOnuId: "", oltOnuSerial: "" }); setModalOpen(true); }}>
               <Plus className="h-4 w-4" /> Add Customer
             </Button>
           </>
@@ -841,6 +859,9 @@ export default function CustomersPage() {
                   <Info label="Contact Phone" value={selectedCustomer.contactNumber} />
                   <Info label="Installation Address" value={selectedCustomer.address} />
                   <Info label="Installed Date" value={selectedCustomer.installationDate ?? "-"} />
+                  <Info label="OLT PON" value={selectedCustomer.oltPon || "-"} />
+                  <Info label="ONU ID" value={selectedCustomer.oltOnuId || "-"} />
+                  <Info label="ONU Serial" value={selectedCustomer.oltOnuSerial || "-"} />
                   <Info label="Due Date" value={formatToReadableDatetime(selectedCustomer.dueDate)} />
                   <Info 
                     label="Paid This Month" 
@@ -943,6 +964,15 @@ export default function CustomersPage() {
                 </Field>
                 <Field label="Due Date" error={form.formState.errors.dueDate?.message}>
                   <Input type="datetime-local" {...form.register("dueDate")} />
+                </Field>
+                <Field label="OLT PON number">
+                  <Input {...form.register("oltPon")} placeholder="1" />
+                </Field>
+                <Field label="ONU ID">
+                  <Input {...form.register("oltOnuId")} placeholder="ONU ID on the OLT" />
+                </Field>
+                <Field label="ONU serial number" className="md:col-span-2">
+                  <Input {...form.register("oltOnuSerial")} placeholder="Preferred matching identifier" />
                 </Field>
                 <Field label="Address" className="md:col-span-2" error={form.formState.errors.address?.message}><Textarea {...form.register("address")} placeholder="Installation address" /></Field>
                 <div className="flex justify-end gap-2 border-t border-slate-200 pt-4 dark:border-slate-800 md:col-span-2">
