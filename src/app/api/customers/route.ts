@@ -35,6 +35,14 @@ async function generateUniqueAccountNumber(supabase: any): Promise<string> {
 export async function POST(request: Request) {
   try {
     const payload = (await request.json()) as Partial<CustomerInsert> & { id?: string; pppoe_password?: string };
+    const oltMappingFields = ["olt_pon", "olt_onu_id", "olt_onu_serial"] as const;
+    for (const field of oltMappingFields) {
+      const value = payload[field];
+      if (value !== undefined && value !== null && typeof value !== "string") {
+        return NextResponse.json({ error: `${field} must be a string.` }, { status: 400 });
+      }
+    }
+
     const supabase = createSupabaseServerClient();
 
     if (!payload.full_name || !payload.pppoe_username) {
@@ -130,7 +138,7 @@ export async function POST(request: Request) {
       }
     }
 
-    const customerData = {
+    const customerData: Record<string, string | null | undefined> = {
       account_number: accountNumber || payload.account_number,
       full_name: payload.full_name.trim(),
       address: payload.address?.trim() || null,
@@ -142,6 +150,16 @@ export async function POST(request: Request) {
       plan_id: payload.plan_id || null,
       status: payload.status || "active",
     };
+
+    if ("olt_pon" in payload) {
+      customerData.olt_pon = payload.olt_pon?.trim() || null;
+    }
+    if ("olt_onu_id" in payload) {
+      customerData.olt_onu_id = payload.olt_onu_id?.trim() || null;
+    }
+    if ("olt_onu_serial" in payload) {
+      customerData.olt_onu_serial = payload.olt_onu_serial?.trim() || null;
+    }
 
     const { data, error } = await supabase
       .from("customers")
