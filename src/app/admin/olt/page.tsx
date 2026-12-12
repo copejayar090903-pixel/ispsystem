@@ -7,6 +7,7 @@ import { Button } from "@/src/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/src/components/ui/card";
 import { Select } from "@/src/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/src/components/ui/table";
+import type { VsolOltSnapshot } from "@/src/lib/vsol-olt";
 
 type CustomerReading = {
   customerId: string;
@@ -56,6 +57,7 @@ type MacMappingResponse = {
 };
 
 type ConnectionStatus = "checking" | "connected" | "failed";
+type ConnectionSource = "local" | "server" | null;
 
 const readingStatusLabel: Record<CustomerReading["readingStatus"], string> = {
   mapping_required: "MAC not matched",
@@ -64,6 +66,25 @@ const readingStatusLabel: Record<CustomerReading["readingStatus"], string> = {
   available: "Available",
 };
 
+async function fetchLocalOltSnapshot(): Promise<VsolOltSnapshot> {
+  let response: Response;
+  try {
+    response = await fetch("http://127.0.0.1:8787/snapshot", {
+      cache: "no-store",
+    });
+  } catch {
+    throw new Error(
+      "The local OLT connector is not reachable. Start it on this computer with `npm run olt:bridge`.",
+    );
+  }
+
+  const payload = await response.json();
+  if (!response.ok) {
+    throw new Error(payload.error ?? "The local OLT connector could not read the OLT.");
+  }
+  return payload as VsolOltSnapshot;
+}
+
 export default function OltPage() {
   const [data, setData] = useState<OltReadingsResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -71,6 +92,7 @@ export default function OltPage() {
   const [mapping, setMapping] = useState(false);
   const [mappingResult, setMappingResult] = useState<MacMappingResponse | null>(null);
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>("checking");
+  const [connectionSource, setConnectionSource] = useState<ConnectionSource>(null);
   const [assignmentTarget, setAssignmentTarget] = useState<CustomerReading | null>(null);
   const [selectedOnuIndex, setSelectedOnuIndex] = useState("");
   const [assigningSerial, setAssigningSerial] = useState(false);
@@ -81,15 +103,43 @@ export default function OltPage() {
     setLoading(true);
     setError(null);
     setConnectionStatus("checking");
+    setConnectionSource(null);
     let connectionTestPassed = false;
+    let localConnectorError: string | null = null;
     try {
+      try {
+        const snapshot = await fetchLocalOltSnapshot();
+        const response = await fetch("/api/olt/readings", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          cache: "no-store",
+          body: JSON.stringify(snapshot),
+        });
+        const payload = await response.json();
+        if (!response.ok) {
+          throw new Error(payload.error ?? "Failed to process the local OLT readings.");
+        }
+        setData(payload);
+        setConnectionStatus("connected");
+        setConnectionSource("local");
+        return;
+      } catch (bridgeError) {
+        localConnectorError =
+          bridgeError instanceof Error
+            ? bridgeError.message
+            : "The local OLT connector could not be reached.";
+      }
+
       const testResponse = await fetch("/api/olt/test", { cache: "no-store" });
       const testPayload = await testResponse.json();
       if (!testResponse.ok) {
         setConnectionStatus("failed");
-        throw new Error(testPayload.error ?? "Could not connect to the VSOL OLT.");
+        throw new Error(
+          `${testPayload.error ?? "Could not connect to the VSOL OLT."} ${localConnectorError ?? ""}`.trim(),
+        );
       }
       setConnectionStatus("connected");
+      setConnectionSource("server");
       connectionTestPassed = true;
 
       const response = await fetch("/api/olt/readings", { cache: "no-store" });
@@ -224,7 +274,13 @@ export default function OltPage() {
         <Metric
           label="OLT connection"
           value={connectionStatus === "connected" ? "Connected" : connectionStatus === "failed" ? "Failed" : "Testing"}
-          detail="SNMP v1/v2c"
+          detail={
+            connectionSource === "local"
+              ? "Local browser connector"
+              : connectionSource === "server"
+                ? "Server-side SNMP"
+                : "SNMP v1/v2c"
+          }
         />
         {data ? (
           <>

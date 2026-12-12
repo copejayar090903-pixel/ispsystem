@@ -3,16 +3,19 @@
 The admin OLT page reads ONU Rx and Tx optical power over SNMP and can match
 customers by active PPPoE MAC, ONU serial, or PON and ONU ID.
 
-Prerequisites: server-side network access to the OLT, enabled read-only SNMP,
-and access to the Supabase SQL editor.
+Prerequisites: enabled read-only SNMP and access to the Supabase SQL editor.
+For a Vercel deployment, run the local connector on a computer that can reach
+the OLT over the management network.
 
 ## Configure the OLT connection
 
-The OLT management address must be reachable from the ISP system server.
-Use a read-only SNMP community and keep it in the server environment.
+The OLT management address must be reachable from the ISP system server, or
+from the computer running the local connector.
+Use a read-only SNMP community and keep it in that machine's environment.
 Do not expose the community in browser code or commit it to the repository.
 
-Add the required values to the server's `.env` file. Replace both
+Add the required values to the `.env` file on the machine that will read SNMP.
+Replace both
 placeholders with your OLT address and read-only community:
 
 ```dotenv
@@ -48,6 +51,32 @@ Complete these steps before opening the readings page:
    [customer mapping migration](../supabase/migrations/002_vsol_olt_customer_mapping.sql).
 2. Restart the application after updating `.env`.
 
+## Use OLT readings from Vercel
+
+Vercel cannot directly reach a private OLT IP on your ISP network, and a web
+browser cannot send SNMP/UDP packets. The local connector reads SNMP on your
+computer and sends the read-only snapshot to the app's readings API. The SNMP
+community remains on your computer.
+
+1. On the computer where you open the admin page, configure `VSOL_OLT_HOST`
+   and `VSOL_OLT_SNMP_COMMUNITY` in a local `.env` file. Use the private OLT IP
+   and the read-only SNMP community. Do not commit this file.
+2. Set `VSOL_OLT_ALLOWED_ORIGINS` in that `.env` to the exact deployed app
+   origin, for example `https://isp-system.example.com`. Add additional
+   origins as a comma-separated list if needed; do not use `*`.
+3. From the project folder on that same computer, run `npm run olt:bridge`.
+   Keep the process running while using OLT Readings. It listens only on
+   `127.0.0.1` and only serves requests from the configured app origins.
+4. Open OLT Readings in a browser on that computer and refresh. The browser
+   may ask permission to access a local-network resource; allow it for the
+   app. The connection card identifies whether readings came from the local
+   connector or server-side SNMP.
+
+The computer running the browser must itself have a network route to the OLT.
+The app's Vercel deployment still needs its normal Supabase configuration.
+The connector supports live readings; customer mapping/assignment actions
+that write to the database still require the app server to reach the OLT.
+
 ## Map customers to ONUs
 
 Each OLT readings refresh compares active MikroTik PPPoE caller-IDs with
@@ -79,9 +108,13 @@ uses a different table. A missing table or ambiguous MAC is not auto-mapped.
 ## Diagnose connection errors
 
 The API reports a configuration, database, or SNMP error instead of returning
-empty readings. Confirm UDP port 161 is allowed from the application server
-to the OLT, the server's IP is allowed as an SNMP manager on the OLT, SNMP is
-enabled, the read-only community and version are correct, and the configured
-OIDs match the OLT firmware. If the OLT connection succeeds but MAC matching
-finds no learned locations, confirm the learned-MAC table OID and firmware
-support; you can still map customers by ONU serial or PON and ONU ID.
+empty readings. For server-side SNMP, confirm UDP port 161 is allowed from the
+application server to the OLT and that the server IP is permitted as an SNMP
+manager. For local SNMP, confirm the connector is running on the computer
+opening the page, the app origin is listed exactly in
+`VSOL_OLT_ALLOWED_ORIGINS`, and that computer can reach the OLT. In either
+case, check that SNMP is enabled, the read-only community and version are
+correct, and the configured OIDs match the OLT firmware. If the OLT connection
+succeeds but MAC matching finds no learned locations, confirm the learned-MAC
+table OID and firmware support; you can still map customers by ONU serial or
+PON and ONU ID.

@@ -57,6 +57,13 @@ export type CustomerOnuMacMatch = {
   macAddress: string;
 };
 
+export type VsolOltSnapshot = {
+  capturedAt: string;
+  onus: OltOnu[];
+  macLocations: Array<[string, VsolOnuLocation[]]>;
+  macLocationsError: string | null;
+};
+
 function readPositiveNumber(name: string, fallback: number): number {
   const raw = process.env[name];
   if (!raw) return fallback;
@@ -526,4 +533,121 @@ export async function readVsolOnus(config: VsolOltConfig): Promise<OltOnu[]> {
   } finally {
     session.close();
   }
+}
+
+export async function readVsolOltSnapshot(
+  config: VsolOltConfig,
+): Promise<VsolOltSnapshot> {
+  const [onusResult, macLocationsResult] = await Promise.allSettled([
+    readVsolOnus(config),
+    readVsolLanMacLocations(config),
+  ]);
+  if (onusResult.status === "rejected") {
+    throw onusResult.reason;
+  }
+
+  return {
+    capturedAt: new Date().toISOString(),
+    onus: onusResult.value,
+    macLocations:
+      macLocationsResult.status === "fulfilled"
+        ? Array.from(macLocationsResult.value)
+        : [],
+    macLocationsError:
+      macLocationsResult.status === "rejected"
+        ? errorMessage(macLocationsResult.reason)
+        : null,
+  };
+}
+
+export function parseVsolOltSnapshot(value: unknown): VsolOltSnapshot {
+  if (!value || typeof value !== "object") {
+    throw new Error("The local OLT connector returned an invalid snapshot.");
+  }
+
+  const snapshot = value as Record<string, unknown>;
+  if (
+    typeof snapshot.capturedAt !== "string" ||
+    !Number.isFinite(Date.parse(snapshot.capturedAt)) ||
+    !Array.isArray(snapshot.onus) ||
+    snapshot.onus.length > 10000 ||
+    !Array.isArray(snapshot.macLocations) ||
+    snapshot.macLocations.length > 50000 ||
+    !isNullableString(snapshot.macLocationsError)
+  ) {
+    throw new Error("The local OLT connector returned an invalid snapshot.");
+  }
+
+  const onus = snapshot.onus.map((value): OltOnu => {
+    if (!value || typeof value !== "object") {
+      throw new Error("The local OLT connector returned an invalid ONU entry.");
+    }
+
+    const onu = value as Record<string, unknown>;
+    if (
+      typeof onu.index !== "string" ||
+      !/^\d+(?:\.\d+)*$/.test(onu.index) ||
+      !isNullableString(onu.serial) ||
+      !isNullableString(onu.pon) ||
+      !isNullableString(onu.onuId) ||
+      !isNullableFiniteNumber(onu.rxPowerDbm) ||
+      !isNullableFiniteNumber(onu.txPowerDbm)
+    ) {
+      throw new Error("The local OLT connector returned an invalid ONU entry.");
+    }
+
+    return {
+      index: onu.index,
+      serial: onu.serial,
+      pon: onu.pon,
+      onuId: onu.onuId,
+      rxPowerDbm: onu.rxPowerDbm,
+      txPowerDbm: onu.txPowerDbm,
+    };
+  });
+
+  const macLocations = snapshot.macLocations.map((entry): [string, VsolOnuLocation[]] => {
+    if (!Array.isArray(entry) || entry.length !== 2 || typeof entry[0] !== "string") {
+      throw new Error("The local OLT connector returned an invalid MAC entry.");
+    }
+    const mac = normalizeMacAddress(entry[0]);
+    if (!mac || !Array.isArray(entry[1])) {
+      throw new Error("The local OLT connector returned an invalid MAC entry.");
+    }
+    const locations = entry[1].map((location): VsolOnuLocation => {
+      if (
+        !location ||
+        typeof location !== "object" ||
+        typeof (location as Record<string, unknown>).pon !== "string" ||
+        typeof (location as Record<string, unknown>).onuId !== "string"
+      ) {
+        throw new Error("The local OLT connector returned an invalid MAC location.");
+      }
+      const { pon, onuId } = location as VsolOnuLocation;
+      if (!/^\d+$/.test(pon) || !/^\d+$/.test(onuId)) {
+        throw new Error("The local OLT connector returned an invalid MAC location.");
+      }
+      return { pon, onuId };
+    });
+    return [mac, locations];
+  });
+
+  return {
+    capturedAt: snapshot.capturedAt,
+    onus,
+    macLocations,
+    macLocationsError: snapshot.macLocationsError,
+  };
+}
+
+function isNullableString(value: unknown): value is string | null {
+  return value === null || typeof value === "string";
+}
+
+function isNullableFiniteNumber(value: unknown): value is number | null {
+  return value === null || (typeof value === "number" && Number.isFinite(value));
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
