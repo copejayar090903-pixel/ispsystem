@@ -7,6 +7,7 @@ import {
   matchOnuForCustomer,
   normalizeMacAddress,
   parseOpticalPowerDbm,
+  parseVsolOltSnapshot,
   parseVsolLanMacLocations,
   type OltOnu,
 } from "@/src/lib/vsol-olt";
@@ -81,6 +82,43 @@ test("parses VSOL optical power strings and scaled integer readings", () => {
   assert.equal(parseOpticalPowerDbm("2.69 dBm", 0.1), 2.69);
   assert.equal(parseOpticalPowerDbm("208", 0.1), 20.8);
   assert.equal(parseOpticalPowerDbm("not available", 0.1), null);
+});
+
+test("validates and normalizes a local OLT snapshot", () => {
+  const snapshot = parseVsolOltSnapshot({
+    capturedAt: "2026-12-12T10:00:00.000Z",
+    onus: [onus[0]],
+    macLocations: [["aa-bb-cc-dd-ee-ff", [{ pon: "1", onuId: "4" }]]],
+    macLocationsError: null,
+  });
+
+  assert.deepEqual(snapshot.macLocations, [
+    ["AA:BB:CC:DD:EE:FF", [{ pon: "1", onuId: "4" }]],
+  ]);
+  assert.equal(snapshot.onus[0].serial, "VSOL:ABCD1234");
+});
+
+test("rejects malformed or oversized local OLT snapshots", () => {
+  assert.throws(
+    () =>
+      parseVsolOltSnapshot({
+        capturedAt: "invalid",
+        onus: [],
+        macLocations: [],
+        macLocationsError: null,
+      }),
+    /invalid snapshot/i,
+  );
+  assert.throws(
+    () =>
+      parseVsolOltSnapshot({
+        capturedAt: new Date().toISOString(),
+        onus: [{ ...onus[0], rxPowerDbm: "bad" }],
+        macLocations: [],
+        macLocationsError: null,
+      }),
+    /invalid onu entry/i,
+  );
 });
 
 test("reads GPON ONU location from a learned MAC table sibling column", () => {
