@@ -29,10 +29,17 @@ function readAllowedOrigins(): Set<string> {
     configured.split(",").map((value) => {
       const origin = value.trim();
       const parsed = new URL(origin);
-      if (parsed.origin !== origin || !["http:", "https:"].includes(parsed.protocol)) {
+      if (
+        parsed.username ||
+        parsed.password ||
+        parsed.pathname !== "/" ||
+        parsed.search ||
+        parsed.hash ||
+        !["http:", "https:"].includes(parsed.protocol)
+      ) {
         throw new Error(`Invalid app origin in VSOL_OLT_ALLOWED_ORIGINS: ${origin}`);
       }
-      return origin;
+      return parsed.origin;
     }),
   );
 }
@@ -43,7 +50,13 @@ async function handleRequest(
 ): Promise<void> {
   const origin = request.headers.origin;
   if (!origin || !allowedOrigins.has(origin)) {
-    sendJson(response, 403, { error: "This app origin is not allowed to use the local OLT connector." });
+    const requestOrigin = origin ?? "(missing Origin header)";
+    console.warn(
+      `Rejected local OLT connector request from ${requestOrigin}. Check VSOL_OLT_ALLOWED_ORIGINS.`,
+    );
+    sendJson(response, 403, {
+      error: `Origin ${requestOrigin} is not allowed. Add the exact site origin to VSOL_OLT_ALLOWED_ORIGINS and restart the connector.`,
+    });
     return;
   }
 
