@@ -77,6 +77,19 @@ The app's Vercel deployment still needs its normal Supabase configuration.
 The connector supports live readings; customer mapping/assignment actions
 that write to the database still require the app server to reach the OLT.
 
+## Use a hosted OLT bridge
+
+You can also run the connector on a computer that is always on, such as an InstaBox cloud machine, and let the app server call it. The connector can join the private ZeroTier network that reaches the OLT.
+
+Set these values in the app server environment (for example Vercel):
+
+```dotenv
+OLT_BRIDGE_URL=https://bridge-host.example
+OLT_BRIDGE_TOKEN=THE-SAME-SECRET-AS-THE-BRIDGE
+```
+
+The bridge accepts the token from `OLT_BRIDGE_TOKEN` in its own environment. When `OLT_BRIDGE_URL` is set, the server OLT routes (`/api/olt/test`, `/api/olt/readings`, `/api/olt/map`, `/api/olt/assign`) read the OLT through the bridge. The browser still tries the local connector on `127.0.0.1:8787` first.
+
 ## Map customers to ONUs
 
 Each OLT readings refresh compares active MikroTik PPPoE caller-IDs with

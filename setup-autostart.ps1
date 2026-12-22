@@ -21,7 +21,8 @@ Write-Host "Node.js found at: $NodeExe"
 Write-Host "Setting up Windows Task Scheduler tasks..."
 
 # ─── Remove old tasks if they exist ──────────────────────────────────────────
-foreach ($name in @($WorkerTaskName, $WebTaskName)) {
+# Remove the old OLT bridge startup task if it was previously registered.
+foreach ($name in @($WorkerTaskName, $WebTaskName, "ISP-System-OLT-Bridge")) {
     if (Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue) {
         Unregister-ScheduledTask -TaskName $name -Confirm:$false
         Write-Host "Removed existing task: $name"

@@ -1,15 +1,24 @@
 import { NextResponse } from "next/server";
 import { cache } from "@/src/lib/redis";
 import { createSupabaseServerClient } from "@/src/lib/supabase";
-import { getVsolOltConfig, normalizeSerial, readVsolOnus } from "@/src/lib/vsol-olt";
+import {
+  getVsolOltBridgeConfig,
+  getVsolOltConfig,
+  normalizeSerial,
+  parseVsolOltSnapshot,
+  readVsolOltBridgeSnapshot,
+  readVsolOnus,
+} from "@/src/lib/vsol-olt";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 
 export async function POST(request: Request) {
   try {
     const body = (await request.json()) as {
       customerId?: unknown;
       onuIndex?: unknown;
+      snapshot?: unknown;
     };
     if (typeof body.customerId !== "string" || typeof body.onuIndex !== "string") {
       return NextResponse.json(
@@ -18,7 +27,19 @@ export async function POST(request: Request) {
       );
     }
 
-    const onus = await readVsolOnus(getVsolOltConfig());
+    let onus;
+    if (body.snapshot === undefined) {
+      onus = getVsolOltBridgeConfig()
+        ? (await readVsolOltBridgeSnapshot()).onus
+        : await readVsolOnus(getVsolOltConfig());
+    } else {
+      try {
+        onus = parseVsolOltSnapshot(body.snapshot).onus;
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Invalid OLT snapshot.";
+        return NextResponse.json({ error: message }, { status: 400 });
+      }
+    }
     const selectedOnu = onus.find((onu) => onu.index === body.onuIndex);
     if (!selectedOnu?.serial || !selectedOnu.pon || !selectedOnu.onuId) {
       return NextResponse.json(

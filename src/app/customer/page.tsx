@@ -300,10 +300,17 @@ export default function CustomerPortalPage() {
     }
   };
 
+  const [dragOver, setDragOver] = useState(false);
+
   const handleFileDrop = (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
-    const file = e.dataTransfer.files[0];
-    if (file) handleReceiptSelect(file);
+    e.stopPropagation();
+    setDragOver(false);
+    const files = e.dataTransfer.files;
+    const file = files && files.length > 0
+      ? files[0]
+      : Array.from(e.dataTransfer.items ?? []).map((item) => item.getAsFile()).find(Boolean) ?? null;
+    if (file) void handleReceiptSelect(file);
   };
 
   const clearReceipt = () => {
@@ -621,17 +628,23 @@ export default function CustomerPortalPage() {
                         {/* Drop zone */}
                         {!receiptPreview ? (
                           <div
-                            onDragOver={(e) => e.preventDefault()}
+                            onDragEnter={(e) => { e.preventDefault(); setDragOver(true); }}
+                            onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; setDragOver(true); }}
+                            onDragLeave={(e) => { e.preventDefault(); setDragOver(false); }}
                             onDrop={handleFileDrop}
                             onClick={() => fileInputRef.current?.click()}
-                            className="relative flex flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-900/40 p-8 cursor-pointer hover:border-blue-400 hover:bg-blue-50/40 dark:hover:border-blue-500/60 dark:hover:bg-blue-500/5 transition-all duration-200 group"
+                            className={`relative flex flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed p-8 cursor-pointer transition-all duration-200 group ${
+                              dragOver
+                                ? "border-blue-500 bg-blue-50 dark:bg-blue-500/10"
+                                : "border-slate-300 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-900/40 hover:border-blue-400 hover:bg-blue-50/40 dark:hover:border-blue-500/60 dark:hover:bg-blue-500/5"
+                            }`}
                           >
                             <div className="h-12 w-12 rounded-full bg-blue-100 dark:bg-blue-500/15 flex items-center justify-center group-hover:scale-110 transition-transform">
                               <ImagePlus className="h-6 w-6 text-blue-500" />
                             </div>
                             <div className="text-center">
                               <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">
-                                Tap to upload or drag &amp; drop
+                                {dragOver ? "Drop the receipt image here" : "Tap to upload or drag & drop"}
                               </p>
                               <p className="text-xs text-slate-400 mt-1">
                                 GCash / Maya receipt screenshot · JPG, PNG, PDF · Max 10 MB

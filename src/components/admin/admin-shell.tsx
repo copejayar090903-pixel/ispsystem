@@ -104,7 +104,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
       ) : null}
 
       <div className={cn("relative transition-all duration-300", open ? "lg:pl-72" : "lg:pl-0")}>
-        <header className="sticky top-0 z-20 flex h-16 items-center gap-3 border-b border-slate-200/80 bg-white/80 px-4 backdrop-blur-xl dark:border-slate-800 dark:bg-slate-950/80 sm:px-6">
+        <header className="sticky top-0 z-20 flex h-16 items-center gap-3 border-b border-slate-200/80 bg-white px-4 shadow-sm dark:border-slate-800 dark:bg-slate-950 sm:px-6">
           <Button variant="ghost" size="icon" onClick={() => setOpen(!open)}>
             <Menu className="h-5 w-5" />
           </Button>

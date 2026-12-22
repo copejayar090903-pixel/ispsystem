@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getActivePPPoESessions } from "@/src/lib/mikrotik";
 import { createSupabaseServerClient } from "@/src/lib/supabase";
 import {
+  getVsolOltBridgeConfig,
   getVsolOltConfig,
   getVsolMacAddressesForOnu,
   getPppoeMacForCustomer,
@@ -9,15 +10,19 @@ import {
   matchOnuForCustomer,
   normalizeMacAddress,
   parseVsolOltSnapshot,
+  readVsolOltBridgeSnapshot,
   readVsolOltSnapshot,
   type VsolOltSnapshot,
 } from "@/src/lib/vsol-olt";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 
 export async function GET() {
   try {
-    const snapshot = await readVsolOltSnapshot(getVsolOltConfig());
+    const snapshot = getVsolOltBridgeConfig()
+      ? await readVsolOltBridgeSnapshot()
+      : await readVsolOltSnapshot(getVsolOltConfig());
     return await createReadingsResponse(snapshot);
   } catch (error) {
     const message = error instanceof Error ? error.message : "Failed to read VSOL OLT.";

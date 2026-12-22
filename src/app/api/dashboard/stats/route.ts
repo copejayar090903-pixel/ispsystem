@@ -27,19 +27,16 @@ export async function GET() {
     // 2. Query DB tables in parallel
     const [
       customersRes,
-      plansRes,
       billsRes,
       paymentsRes,
     ] = await Promise.all([
       supabase.from("customers").select("id, full_name, account_number, pppoe_username, due_date, contact_number, status, plan_id, created_at, plans(plan_name, speed)").throwOnError(),
-      supabase.from("plans").select("id, plan_name, speed").throwOnError(),
       supabase.from("bills").select("id, status, amount_due, billing_year, billing_month").throwOnError(),
       supabase.from("payments").select("id, status, amount_paid, method, submitted_at, customers(full_name)").order("submitted_at", { ascending: false }).throwOnError(),
     ]);
 
     const rawCustomers = customersRes.data || [];
     const customers = rawCustomers.filter((c: any) => c.status !== "deleted" && !c.deleted_at);
-    const plans = plansRes.data || [];
     const bills = billsRes.data || [];
     const payments = paymentsRes.data || [];
 
@@ -58,12 +55,6 @@ export async function GET() {
         return d.getFullYear() === currentYear && (d.getMonth() + 1) === currentMonth;
       })
       .reduce((sum: number, p: any) => sum + Number(p.amount_paid || 0), 0);
-
-    // 4. Paid vs Unpaid for current month's billing
-    const currentMonthBills = bills.filter((b: any) => b.billing_year === currentYear && b.billing_month === currentMonth);
-    const paidCount = currentMonthBills.filter((b: any) => b.status === "paid").length;
-    const unpaidCount = currentMonthBills.filter((b: any) => b.status === "unpaid").length;
-    const overdueCount = currentMonthBills.filter((b: any) => b.status === "overdue").length;
 
     // 5. Monthly Revenue trend (past 6 months of verified payments)
     const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -95,20 +86,14 @@ export async function GET() {
       target: targetTrend[month],
     }));
 
-    // 6. Paid vs Unpaid dataset
-    const paidUnpaidData = [
-      { name: "Paid", value: paidCount },
-      { name: "Unpaid", value: unpaidCount },
-      { name: "Overdue", value: overdueCount },
-    ];
-
-    // 7. Customer Growth (accumulated count of active + inactive customers by month)
+    // 6. Customer Growth (accumulated subscriber count by month)
     const growthTrend: Record<string, number> = {};
     trendLabels.forEach((label) => {
       growthTrend[label] = 0;
     });
 
     customers.forEach((c: any) => {
+      if (!c.created_at) return;
       const d = new Date(c.created_at);
       const label = monthNames[d.getMonth()];
       if (label in growthTrend) {
@@ -116,34 +101,14 @@ export async function GET() {
       }
     });
 
-    // Accumulate customer counts to show growth
-    let cumulative = 0;
+    const firstTrendDate = new Date(now.getFullYear(), now.getMonth() - 5, 1);
+    let cumulative = customers.filter((c: any) => c.created_at && new Date(c.created_at) < firstTrendDate).length;
     const growthData = trendLabels.map((month) => {
       cumulative += growthTrend[month];
-      return {
-        month,
-        customers: cumulative || customers.length, // Fallback to total customers if no signups in past 6m
-      };
+      return { month, customers: cumulative };
     });
 
-    // 8. Plan Distribution dataset
-    const planCounts: Record<string, number> = {};
-    customers.forEach((c: any) => {
-      const planName = c.plans?.plan_name || "Unknown Plan";
-      planCounts[planName] = (planCounts[planName] || 0) + 1;
-    });
-
-    const planDistributionData = Object.keys(planCounts).map((name) => ({
-      name,
-      customers: planCounts[name],
-    }));
-
-    // If empty, fill with default list
-    if (planDistributionData.length === 0) {
-      planDistributionData.push({ name: "No Active Subscribers", customers: 0 });
-    }
-
-    // 9. Deadline Customers (due within 3 days)
+    // 7. Deadline Customers (due within 3 days)
     const threeDaysFromNow = new Date(now.getTime() + 3 * 24 * 60 * 60 * 1000);
     const deadlineCustomers = customers
       .filter((c: any) => {
@@ -167,7 +132,7 @@ export async function GET() {
       .sort((a: any, b: any) => a.days_left - b.days_left)
       .slice(0, 20);
 
-    // 10. Dashboard Stats Aggregation
+    // 8. Dashboard Stats Aggregation
     const totalCustomers = customers.length;
     const disconnectedCustomers = customers.filter(
       (c: any) => c.status === "disconnected" || c.status === "inactive" || c.status === "suspended",
@@ -189,9 +154,7 @@ export async function GET() {
     const responseBody = {
       stats,
       revenueData,
-      paidUnpaidData,
       growthData,
-      planDistributionData,
       deadlineCustomers,
     };
 
@@ -205,8 +168,4 @@ export async function GET() {
       { status: 500 },
     );
   }
-}
-
-function formatCurrency(val: number) {
-  return "₱" + Number(val).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }

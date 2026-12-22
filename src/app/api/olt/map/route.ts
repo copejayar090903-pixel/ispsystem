@@ -2,17 +2,19 @@ import { NextResponse } from "next/server";
 import { getActivePPPoESessions } from "@/src/lib/mikrotik";
 import { createSupabaseServerClient } from "@/src/lib/supabase";
 import {
+  getVsolOltBridgeConfig,
   getVsolOltConfig,
   matchCustomersByPppoeMac,
   readVsolLanMacLocations,
+  readVsolOltBridgeSnapshot,
   readVsolOnus,
 } from "@/src/lib/vsol-olt";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 
 export async function POST() {
   try {
-    const config = getVsolOltConfig();
     const supabase = createSupabaseServerClient();
     const { data: customers, error } = await supabase
       .from("customers")
@@ -29,8 +31,22 @@ export async function POST() {
         !customer.olt_onu_id?.trim() &&
         !customer.olt_onu_serial?.trim(),
     );
-    const onus = await readVsolOnus(config);
-    const macLocations = await readVsolLanMacLocations(config);
+    let onus;
+    let macLocations;
+    if (getVsolOltBridgeConfig()) {
+      const snapshot = await readVsolOltBridgeSnapshot();
+      if (snapshot.macLocationsError) {
+        throw new Error(
+          `Failed to read the VSOL learned-MAC table: ${snapshot.macLocationsError}`,
+        );
+      }
+      onus = snapshot.onus;
+      macLocations = new Map(snapshot.macLocations);
+    } else {
+      const config = getVsolOltConfig();
+      onus = await readVsolOnus(config);
+      macLocations = await readVsolLanMacLocations(config);
+    }
     const sessions = await getActivePPPoESessions();
     const matches = matchCustomersByPppoeMac(
       activeCustomers,

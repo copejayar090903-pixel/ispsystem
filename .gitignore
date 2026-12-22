@@ -45,3 +45,6 @@ next-env.d.ts
 
 # PM2 logs
 /logs
+/freebuff-sites-build/
+/.open-next/
+/.wrangler/

@@ -1,6 +1,7 @@
 import { syncWorker } from "./sync-worker";
 import { reminderWorker } from "./reminder-worker";
 import { mikrotikSyncQueue, billingReminderQueue, addSyncJob, addReminderJob } from "./queue";
+import { collectMonitoringSnapshot, persistMonitoringSnapshot } from "../lib/network-monitor";
 
 console.log("[Worker] Starting background processes...");
 
@@ -52,3 +53,30 @@ reminderWorker.on("ready", () => {
 });
 
 initRepeatableJobs().then(() => runInitialSync());
+
+const networkIntervalMs = Number(process.env.NETWORK_POLL_INTERVAL_MS ?? 60000);
+let networkSyncTimer: ReturnType<typeof setInterval> | null = null;
+
+async function runNetworkSync() {
+  try {
+    const snapshot = await collectMonitoringSnapshot();
+    await persistMonitoringSnapshot(snapshot);
+  } catch (error) {
+    console.error("[Network Monitor] Sync failed:", error);
+  }
+}
+
+void runNetworkSync();
+networkSyncTimer = setInterval(() => void runNetworkSync(), networkIntervalMs);
+
+async function shutdown() {
+  if (networkSyncTimer) clearInterval(networkSyncTimer);
+  await Promise.all([
+    syncWorker.close(),
+    reminderWorker.close(),
+  ]);
+  process.exit(0);
+}
+
+process.once("SIGINT", () => void shutdown());
+process.once("SIGTERM", () => void shutdown());
