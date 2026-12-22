@@ -1,29 +1,23 @@
 "use client";
 
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import {
-  Area,
-  AreaChart,
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  Line,
-  LineChart,
-  Pie,
-  PieChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
+  Chart as ChartJS,
+  CategoryScale,
+  LinearScale,
+  PointElement,
+  LineElement,
+  Filler,
+  Tooltip as ChartTooltip,
+  Legend as ChartLegend,
+  type ChartOptions,
+} from "chart.js";
+import { Line } from "react-chartjs-2";
 import {
   Activity,
   AlertTriangle,
   ArrowDown,
   ArrowUp,
-  Download,
-  Plus,
   RefreshCw,
   Router,
   Signal,
@@ -32,21 +26,19 @@ import {
   Clock,
   Users,
   Wifi,
-  WifiOff,
   Bell,
   CalendarClock,
   Send,
 } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/src/components/admin/page-header";
-import { StatCard } from "@/src/components/admin/stat-card";
 import { Button } from "@/src/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/src/components/ui/card";
 import { Badge } from "@/src/components/ui/badge";
 import { Skeleton } from "@/src/components/ui/skeleton";
-import { formatCurrency } from "@/src/lib/utils";
+import { cn, formatCurrency } from "@/src/lib/utils";
 
-const chartColors = ["#2563eb", "#10b981", "#f59e0b", "#64748b"];
+ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Filler, ChartTooltip, ChartLegend);
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -72,9 +64,7 @@ type DashboardData = {
     offlinePppoe: number;
   };
   revenueData: Array<{ month: string; revenue: number; target: number }>;
-  paidUnpaidData: Array<{ name: string; value: number }>;
   growthData: Array<{ month: string; customers: number }>;
-  planDistributionData: Array<{ name: string; customers: number }>;
   deadlineCustomers: DeadlineCustomer[];
 };
 
@@ -121,6 +111,120 @@ type MikrotikRealtimeData = {
 
 const POLL_INTERVAL_MS   = 3_000;  // 3 second realtime
 const MAX_HISTORY_POINTS = 60;     // last 60 points (~3 min window)
+
+// ─── Chart.js helpers ─────────────────────────────────────────────────────────
+
+const AXIS_COLOR = "#94a3b8";
+const GRID_COLOR = "rgba(148, 163, 184, 0.18)";
+
+type LineChartSetup = {
+  yMax?: number;
+  yTick?: (value: number) => string;
+  showLegend?: boolean;
+  showPoints?: boolean;
+  tooltipLabel?: (label: string, value: number) => string;
+};
+
+function createLineOptions(setup: LineChartSetup = {}): ChartOptions<"line"> {
+  const { yMax, yTick, showLegend = true, showPoints = false, tooltipLabel } = setup;
+  return {
+    responsive: true,
+    maintainAspectRatio: false,
+    animation: { duration: 250 },
+    interaction: { mode: "index", intersect: false },
+    plugins: {
+      legend: {
+        display: showLegend,
+        labels: {
+          usePointStyle: true,
+          pointStyle: "circle",
+          boxWidth: 8,
+          boxHeight: 8,
+          padding: 16,
+          color: "#64748b",
+          font: { size: 11 },
+        },
+      },
+      tooltip: {
+        backgroundColor: "#0f172a",
+        titleColor: "#94a3b8",
+        bodyColor: "#e2e8f0",
+        borderColor: "#1e293b",
+        borderWidth: 1,
+        cornerRadius: 10,
+        padding: 10,
+        boxWidth: 8,
+        boxHeight: 8,
+        usePointStyle: true,
+        titleFont: { size: 11 },
+        bodyFont: { size: 12 },
+        callbacks: tooltipLabel
+          ? { label: (ctx) => tooltipLabel(ctx.dataset.label ?? "", Number(ctx.parsed.y ?? 0)) }
+          : undefined,
+      },
+    },
+    scales: {
+      x: {
+        grid: { display: false },
+        border: { display: false },
+        ticks: {
+          color: AXIS_COLOR,
+          font: { size: 10 },
+          maxRotation: 0,
+          autoSkip: true,
+          maxTicksLimit: 8,
+        },
+      },
+      y: {
+        beginAtZero: true,
+        max: yMax,
+        grid: { color: GRID_COLOR },
+        border: { display: false },
+        ticks: {
+          color: AXIS_COLOR,
+          font: { size: 10 },
+          padding: 8,
+          callback: yTick ? (value) => yTick(Number(value)) : undefined,
+        },
+      },
+    },
+    elements: {
+      line: { tension: 0.35, borderWidth: 2 },
+      point: showPoints
+        ? { radius: 4, hoverRadius: 6, hitRadius: 12 }
+        : { radius: 0, hoverRadius: 4, hitRadius: 12 },
+    },
+  };
+}
+
+const cpuOptions = createLineOptions({
+  yMax: 100,
+  yTick: (value) => `${value}%`,
+  tooltipLabel: (label, value) => `${label}: ${value}%`,
+});
+
+const trafficOptions = createLineOptions({
+  yTick: (value) => `${value} Mbps`,
+  tooltipLabel: (label, value) => `${label}: ${value.toFixed(2)} Mbps`,
+});
+
+const revenueOptions = createLineOptions({
+  showPoints: true,
+  yTick: (value) => `₱${Math.round(value / 1000)}k`,
+  tooltipLabel: (label, value) => `${label}: ${formatCurrency(value)}`,
+});
+
+const growthOptions = createLineOptions({
+  showLegend: false,
+  showPoints: true,
+  tooltipLabel: (_label, value) => `${value.toLocaleString("en-PH")} subscribers`,
+});
+
+const healthOptions = createLineOptions({
+  showLegend: false,
+  showPoints: true,
+  tooltipLabel: (_label, value) => `${value.toLocaleString("en-PH")} accounts`,
+});
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -268,44 +372,154 @@ export default function DashboardPage() {
     };
   }, [pollMikrotik]);
 
-  // ── Derived stat cards ─────────────────────────────────────────────────────
-  const dashboardStats = data
-    ? [
-        { label: "Total Customers", value: String(data.stats.totalCustomers), change: "Sync Live", tone: "blue" },
-        { label: "Active Customers", value: String(data.stats.activeCustomers), change: "Active PPPoE Profiles", tone: "green" },
-        { label: "Disconnected", value: String(data.stats.disconnectedCustomers), change: "Disabled Secrets", tone: "slate" },
-        { label: "Overdue Accounts", value: String(data.stats.overdueAccounts), change: "Unpaid past due", tone: "amber" },
-        { label: "Pending Payments", value: String(data.stats.pendingPayments), change: "Awaiting Admin Check", tone: "blue" },
-        { label: "Monthly Revenue", value: formatCurrency(data.stats.monthlyRevenue), change: "Current calendar month", tone: "green" },
-        { label: "Online PPPoE", value: String(data.stats.onlinePppoe), change: "Active sessions", tone: "green" },
-        { label: "Offline PPPoE", value: String(data.stats.offlinePppoe), change: "Unreached sessions", tone: "slate" },
-      ]
-    : [];
+  // ── Chart.js line chart data ────────────────────────────────────────────────
+  const cpuMemoryChartData = useMemo(
+    () => ({
+      labels: mikrotikHistory.map((point) => point.time),
+      datasets: [
+        {
+          label: "CPU Load",
+          data: mikrotikHistory.map((point) => point.cpuLoad),
+          borderColor: "#2563eb",
+          backgroundColor: "rgba(37, 99, 235, 0.08)",
+          fill: true,
+        },
+        {
+          label: "Memory Used",
+          data: mikrotikHistory.map((point) => point.memoryUsedPct),
+          borderColor: "#8b5cf6",
+          backgroundColor: "transparent",
+          borderDash: [4, 3],
+          fill: false,
+        },
+      ],
+    }),
+    [mikrotikHistory]
+  );
 
-  const maxPlanCustomers = data
-    ? Math.max(...data.planDistributionData.map((d) => d.customers), 1)
-    : 1;
+  const trafficChartData = useMemo(
+    () => ({
+      labels: mikrotikHistory.map((point) => point.time),
+      datasets: [
+        {
+          label: "Download (RX)",
+          data: mikrotikHistory.map((point) => point.rxMbps),
+          borderColor: "#10b981",
+          backgroundColor: "rgba(16, 185, 129, 0.08)",
+          fill: true,
+        },
+        {
+          label: "Upload (TX)",
+          data: mikrotikHistory.map((point) => point.txMbps),
+          borderColor: "#f97316",
+          backgroundColor: "transparent",
+          fill: false,
+        },
+      ],
+    }),
+    [mikrotikHistory]
+  );
+
+  const revenueChartData = useMemo(
+    () => ({
+      labels: (data?.revenueData ?? []).map((item) => item.month),
+      datasets: [
+        {
+          label: "Collections",
+          data: (data?.revenueData ?? []).map((item) => item.revenue),
+          borderColor: "#2563eb",
+          backgroundColor: "rgba(37, 99, 235, 0.08)",
+          fill: true,
+        },
+        {
+          label: "Monthly Target",
+          data: (data?.revenueData ?? []).map((item) => item.target),
+          borderColor: "#10b981",
+          backgroundColor: "transparent",
+          borderDash: [6, 4],
+          borderWidth: 2,
+          fill: false,
+        },
+      ],
+    }),
+    [data?.revenueData]
+  );
+
+  const growthChartData = useMemo(
+    () => ({
+      labels: (data?.growthData ?? []).map((item) => item.month),
+      datasets: [
+        {
+          label: "Subscribers",
+          data: (data?.growthData ?? []).map((item) => item.customers),
+          borderColor: "#10b981",
+          backgroundColor: "rgba(16, 185, 129, 0.08)",
+          fill: true,
+        },
+      ],
+    }),
+    [data?.growthData]
+  );
+
+  const accountHealthData = useMemo(
+    () =>
+      data
+        ? [
+            { name: "Total", value: data.stats.totalCustomers, color: "#2563eb" },
+            { name: "Active", value: data.stats.activeCustomers, color: "#10b981" },
+            { name: "Disconnected", value: data.stats.disconnectedCustomers, color: "#64748b" },
+            { name: "Overdue", value: data.stats.overdueAccounts, color: "#f59e0b" },
+            { name: "Pending Payment", value: data.stats.pendingPayments, color: "#8b5cf6" },
+          ]
+        : [],
+    [data]
+  );
+
+  const accountHealthChartData = useMemo(
+    () => ({
+      labels: accountHealthData.map((item) => item.name),
+      datasets: [
+        {
+          label: "Accounts",
+          data: accountHealthData.map((item) => item.value),
+          borderColor: "#2563eb",
+          backgroundColor: "rgba(37, 99, 235, 0.08)",
+          fill: true,
+        },
+      ],
+    }),
+    [accountHealthData]
+  );
 
   // ── Render ─────────────────────────────────────────────────────────────────
   return (
     <>
       <PageHeader
         title="Dashboard"
-        description="A real-time command center for billing health, payments, PPPoE sessions, and MikroTik operations."
+        description="Overview of your network and ISP services"
         actions={
           <>
-            <Button variant="outline" onClick={() => void loadDashboardData()} disabled={loading}>
-              <RefreshCw className={`h-4 w-4 mr-2 ${loading ? "animate-spin" : ""}`} /> Refresh
+            <Button
+              variant="outline"
+              onClick={() => void loadDashboardData()}
+              disabled={loading}
+              aria-label="Refresh dashboard data"
+              title="Refresh dashboard data"
+              size="icon"
+            >
+              <RefreshCw className={cn("size-4", loading && "animate-spin")} />
             </Button>
-            <Button variant="outline"><Download className="h-4 w-4" /> Export</Button>
-            <Button><Plus className="h-4 w-4" /> New Customer</Button>
+            <Button variant="outline" className="gap-2">
+              <CalendarClock className="size-4" />
+              Last 24 Hours
+            </Button>
           </>
         }
       />
 
       {loading || !data ? (
         <div className="space-y-6">
-          <section className="grid gap-4 md:grid-cols-4">
+          <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
               <Skeleton key={i} className="h-24 w-full rounded-2xl" />
             ))}
@@ -319,9 +533,54 @@ export default function DashboardPage() {
         <>
           {/* Stats Grid */}
           <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            {dashboardStats.map((stat) => (
-              <StatCard key={stat.label} {...stat} tone={stat.tone as "blue" | "green" | "amber" | "slate"} />
-            ))}
+            {[
+              {
+                label: "Total Subscribers",
+                value: data.stats.totalCustomers,
+                icon: Users,
+                iconClass: "bg-blue-50 text-blue-600 dark:bg-blue-500/10 dark:text-blue-400",
+                detail: "Registered customers",
+              },
+              {
+                label: "Active Users",
+                value: data.stats.activeCustomers,
+                icon: Wifi,
+                iconClass: "bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-400",
+                detail: "Active subscriptions",
+              },
+              {
+                label: "Pending / Unpaid",
+                value: data.stats.pendingPayments + data.stats.overdueAccounts,
+                icon: AlertTriangle,
+                iconClass: "bg-amber-50 text-amber-600 dark:bg-amber-500/10 dark:text-amber-400",
+                detail: "Needs attention",
+              },
+              {
+                label: "Network Uptime",
+                value: mikrotik?.router?.uptime ? mikrotik.router.uptime : "—",
+                icon: Activity,
+                iconClass: "bg-violet-50 text-violet-600 dark:bg-violet-500/10 dark:text-violet-400",
+                detail: mikrotikConnected ? "System online" : "Status unavailable",
+              },
+            ].map((stat) => {
+              const Icon = stat.icon;
+              return (
+                <Card key={stat.label}>
+                  <CardContent className="flex items-start justify-between gap-3 p-5">
+                    <div className="min-w-0">
+                      <p className="text-xs font-medium text-slate-500 dark:text-slate-400">{stat.label}</p>
+                      <p className="mt-1.5 truncate text-2xl font-bold tabular-nums text-slate-950 dark:text-white">
+                        {typeof stat.value === "number" ? stat.value.toLocaleString("en-PH") : stat.value}
+                      </p>
+                      <p className="mt-1 truncate text-xs text-slate-500 dark:text-slate-400">{stat.detail}</p>
+                    </div>
+                    <div className={cn("flex size-11 shrink-0 items-center justify-center rounded-xl", stat.iconClass)}>
+                      <Icon className="size-5" />
+                    </div>
+                  </CardContent>
+                </Card>
+              );
+            })}
           </section>
 
           {/* ── MikroTik Real-time Section ───────────────────────────── */}
@@ -330,7 +589,7 @@ export default function DashboardPage() {
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Router className="h-5 w-5 text-blue-500" />
-                <h2 className="text-base font-bold text-slate-800 dark:text-slate-200">MikroTik Live Monitor</h2>
+                <h2 className="text-balance text-base font-bold text-slate-800 dark:text-slate-200">MikroTik Live Monitor</h2>
                 <Badge
                   variant={mikrotikConnected === null ? "info" : mikrotikConnected ? "success" : "danger"}
                   className="gap-1 flex items-center text-[11px]"
@@ -382,7 +641,7 @@ export default function DashboardPage() {
                   <div className="flex items-start justify-between">
                     <div>
                       <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Active Sessions</p>
-                      <p className="mt-1 text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+                      <p className="mt-1 text-3xl font-bold tabular-nums text-slate-900 dark:text-white">
                         {mikrotik?.sessions?.active ?? "—"}
                       </p>
                       <p className="mt-1 text-[11px] text-emerald-600 dark:text-emerald-400 font-medium flex items-center gap-1">
@@ -402,7 +661,7 @@ export default function DashboardPage() {
                   <div className="flex items-start justify-between">
                     <div className="flex-1">
                       <p className="text-xs font-medium text-slate-500 dark:text-slate-400">CPU Load</p>
-                      <p className="mt-1 text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+                      <p className="mt-1 text-3xl font-bold tabular-nums text-slate-900 dark:text-white">
                         {mikrotik?.system?.cpuLoad ?? "—"}{mikrotik?.system ? "%" : ""}
                       </p>
                       <div className="mt-2 h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 w-full overflow-hidden">
@@ -431,7 +690,7 @@ export default function DashboardPage() {
                   <div className="flex items-start justify-between">
                     <div className="flex-1">
                       <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Memory Used</p>
-                      <p className="mt-1 text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+                      <p className="mt-1 text-3xl font-bold tabular-nums text-slate-900 dark:text-white">
                         {mikrotik?.system?.memoryUsedPct ?? "—"}{mikrotik?.system ? "%" : ""}
                       </p>
                       <p className="mt-1 text-[11px] text-slate-400 font-medium">
@@ -453,7 +712,7 @@ export default function DashboardPage() {
                   <div className="flex items-start justify-between">
                     <div>
                       <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Router Uptime</p>
-                      <p className="mt-1 text-xl font-extrabold tracking-tight text-slate-900 dark:text-white leading-tight">
+                      <p className="mt-1 text-xl font-bold tabular-nums text-slate-900 dark:text-white leading-tight">
                         {mikrotik?.router?.uptime ?? "—"}
                       </p>
                       <p className="mt-1 text-[11px] text-slate-400 font-medium">
@@ -476,7 +735,7 @@ export default function DashboardPage() {
                   <div className="flex items-start justify-between">
                     <div className="flex-1">
                       <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Download (RX)</p>
-                      <p className="mt-1 text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+                      <p className="mt-1 text-3xl font-bold tabular-nums text-slate-900 dark:text-white">
                         {mikrotikHistory.length > 0
                           ? `${mikrotikHistory[mikrotikHistory.length - 1].rxMbps.toFixed(2)}`
                           : "—"}
@@ -499,7 +758,7 @@ export default function DashboardPage() {
                   <div className="flex items-start justify-between">
                     <div className="flex-1">
                       <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Upload (TX)</p>
-                      <p className="mt-1 text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+                      <p className="mt-1 text-3xl font-bold tabular-nums text-slate-900 dark:text-white">
                         {mikrotikHistory.length > 0
                           ? `${mikrotikHistory[mikrotikHistory.length - 1].txMbps.toFixed(2)}`
                           : "—"}
@@ -516,17 +775,17 @@ export default function DashboardPage() {
                 </CardContent>
               </Card>
             </div>
-            <div className="grid gap-4 xl:grid-cols-3">
+            <div className="grid gap-4">
               {/* CPU & Memory line chart */}
-              <Card className="xl:col-span-2">
+              <Card>
                 <CardHeader className="pb-2">
                   <div className="flex items-center justify-between">
                     <div>
-                      <CardTitle className="text-sm font-semibold flex items-center gap-2">
-                        <Signal className="h-4 w-4 text-blue-500" />
+                      <CardTitle className="flex items-center gap-2 text-balance text-sm font-semibold">
+                        <Signal className="size-4 text-blue-500" />
                         CPU & Memory — Live
                       </CardTitle>
-                      <CardDescription className="text-xs mt-0.5">
+                      <CardDescription className="mt-0.5 text-pretty text-xs tabular-nums">
                         Rolling {MAX_HISTORY_POINTS * (POLL_INTERVAL_MS / 1000)}s window · refreshes every {POLL_INTERVAL_MS / 1000}s
                       </CardDescription>
                     </div>
@@ -542,142 +801,11 @@ export default function DashboardPage() {
                       <p className="text-xs">Collecting data...</p>
                     </div>
                   ) : (
-                    <ResponsiveContainer width="100%" height="100%">
-                      <LineChart data={mikrotikHistory} margin={{ top: 5, right: 5, left: -20, bottom: 5 }}>
-                        <defs>
-                          <linearGradient id="cpuGrad" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="5%" stopColor="#2563eb" stopOpacity={0.2} />
-                            <stop offset="95%" stopColor="#2563eb" stopOpacity={0} />
-                          </linearGradient>
-                        </defs>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f040" />
-                        <XAxis
-                          dataKey="time"
-                          tickLine={false}
-                          axisLine={false}
-                          tick={{ fontSize: 9, fill: "#94a3b8" }}
-                          interval="preserveStartEnd"
-                        />
-                        <YAxis
-                          tickLine={false}
-                          axisLine={false}
-                          tick={{ fontSize: 10, fill: "#94a3b8" }}
-                          domain={[0, 100]}
-                          tickFormatter={(v) => `${v}%`}
-                        />
-                        <Tooltip
-                          contentStyle={{
-                            background: "#0f172a",
-                            border: "1px solid #1e293b",
-                            borderRadius: "10px",
-                            fontSize: "12px",
-                            color: "#e2e8f0",
-                          }}
-                          formatter={(value: any, name: any) => [
-                            `${value}%`,
-                            name === "cpuLoad" ? "CPU Load" : "Memory Used",
-                          ]}
-                          labelStyle={{ color: "#94a3b8", fontSize: "11px" }}
-                        />
-                        <Line
-                          type="monotone"
-                          dataKey="cpuLoad"
-                          name="cpuLoad"
-                          stroke="#2563eb"
-                          strokeWidth={2.5}
-                          dot={false}
-                          activeDot={{ r: 4, fill: "#2563eb" }}
-                        />
-                        <Line
-                          type="monotone"
-                          dataKey="memoryUsedPct"
-                          name="memoryUsedPct"
-                          stroke="#8b5cf6"
-                          strokeWidth={2.5}
-                          dot={false}
-                          activeDot={{ r: 4, fill: "#8b5cf6" }}
-                          strokeDasharray="4 2"
-                        />
-                      </LineChart>
-                    </ResponsiveContainer>
+                    <Line data={cpuMemoryChartData} options={cpuOptions} />
                   )}
-                  {/* Legend */}
-                  <div className="flex items-center gap-4 mt-1 px-1">
-                    <span className="flex items-center gap-1.5 text-[11px] text-slate-500">
-                      <span className="h-2.5 w-5 rounded-full bg-blue-500 inline-block" />
-                      CPU Load
-                    </span>
-                    <span className="flex items-center gap-1.5 text-[11px] text-slate-500">
-                      <span className="h-2.5 w-5 rounded-full bg-violet-500 inline-block opacity-70" style={{ background: "repeating-linear-gradient(90deg,#8b5cf6 0,#8b5cf6 4px,transparent 4px,transparent 6px)" }} />
-                      Memory Used
-                    </span>
-                  </div>
                 </CardContent>
               </Card>
 
-              {/* Active Sessions line chart */}
-              <Card>
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-sm font-semibold flex items-center gap-2">
-                    <Wifi className="h-4 w-4 text-emerald-500" />
-                    Active PPPoE Sessions
-                  </CardTitle>
-                  <CardDescription className="text-xs">Live session count over time</CardDescription>
-                </CardHeader>
-                <CardContent className="h-64">
-                  {mikrotikHistory.length === 0 ? (
-                    <div className="h-full flex flex-col items-center justify-center gap-2 text-slate-400">
-                      <Wifi className="h-8 w-8 animate-pulse" />
-                      <p className="text-xs">Waiting for data...</p>
-                    </div>
-                  ) : (
-                    <ResponsiveContainer width="100%" height="100%">
-                      <AreaChart data={mikrotikHistory} margin={{ top: 5, right: 5, left: -20, bottom: 5 }}>
-                        <defs>
-                          <linearGradient id="sessGrad" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="5%" stopColor="#10b981" stopOpacity={0.3} />
-                            <stop offset="95%" stopColor="#10b981" stopOpacity={0} />
-                          </linearGradient>
-                        </defs>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f040" />
-                        <XAxis
-                          dataKey="time"
-                          tickLine={false}
-                          axisLine={false}
-                          tick={{ fontSize: 9, fill: "#94a3b8" }}
-                          interval="preserveStartEnd"
-                        />
-                        <YAxis
-                          tickLine={false}
-                          axisLine={false}
-                          tick={{ fontSize: 10, fill: "#94a3b8" }}
-                          allowDecimals={false}
-                        />
-                        <Tooltip
-                          contentStyle={{
-                            background: "#0f172a",
-                            border: "1px solid #1e293b",
-                            borderRadius: "10px",
-                            fontSize: "12px",
-                            color: "#e2e8f0",
-                          }}
-                          formatter={(value: any) => [value, "Active Sessions"]}
-                          labelStyle={{ color: "#94a3b8", fontSize: "11px" }}
-                        />
-                        <Area
-                          type="monotone"
-                          dataKey="activeSessions"
-                          stroke="#10b981"
-                          strokeWidth={2.5}
-                          fill="url(#sessGrad)"
-                          dot={false}
-                          activeDot={{ r: 4, fill: "#10b981" }}
-                        />
-                      </AreaChart>
-                    </ResponsiveContainer>
-                  )}
-                </CardContent>
-              </Card>
             </div>
 
             {/* Traffic Throughput Chart — full width */}
@@ -685,16 +813,16 @@ export default function DashboardPage() {
               <CardHeader className="pb-2">
                 <div className="flex items-center justify-between">
                   <div>
-                    <CardTitle className="text-sm font-semibold flex items-center gap-2">
-                      <ArrowDown className="h-4 w-4 text-emerald-500" />
+                    <CardTitle className="flex items-center gap-2 text-balance text-sm font-semibold">
+                      <ArrowDown className="size-4 text-emerald-500" />
                       Network Traffic — Live Throughput
                     </CardTitle>
-                    <CardDescription className="text-xs mt-0.5">
-                      Rolling 60s window · computed from interface byte counter diffs
+                    <CardDescription className="mt-0.5 text-pretty text-xs tabular-nums">
+                      Rolling {MAX_HISTORY_POINTS * (POLL_INTERVAL_MS / 1000)}s window · computed from interface byte counter diffs
                     </CardDescription>
                   </div>
-                  <Badge variant="info" className="gap-1 flex items-center text-[11px]">
-                    <Activity className="h-3 w-3 animate-pulse" /> 1s refresh
+                  <Badge variant="info" className="flex items-center gap-1 text-[11px] tabular-nums">
+                    <Activity className="size-3 animate-pulse" /> {POLL_INTERVAL_MS / 1000}s refresh
                   </Badge>
                 </div>
               </CardHeader>
@@ -705,80 +833,8 @@ export default function DashboardPage() {
                     <p className="text-xs">Collecting traffic data...</p>
                   </div>
                 ) : (
-                  <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={mikrotikHistory} margin={{ top: 5, right: 5, left: -10, bottom: 5 }}>
-                      <defs>
-                        <linearGradient id="rxGrad" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="5%"  stopColor="#10b981" stopOpacity={0.35} />
-                          <stop offset="95%" stopColor="#10b981" stopOpacity={0} />
-                        </linearGradient>
-                        <linearGradient id="txGrad" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="5%"  stopColor="#f97316" stopOpacity={0.35} />
-                          <stop offset="95%" stopColor="#f97316" stopOpacity={0} />
-                        </linearGradient>
-                      </defs>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f040" />
-                      <XAxis
-                        dataKey="time"
-                        tickLine={false}
-                        axisLine={false}
-                        tick={{ fontSize: 9, fill: "#94a3b8" }}
-                        interval="preserveStartEnd"
-                      />
-                      <YAxis
-                        tickLine={false}
-                        axisLine={false}
-                        tick={{ fontSize: 10, fill: "#94a3b8" }}
-                        tickFormatter={(v) => `${v} Mb`}
-                        width={56}
-                      />
-                      <Tooltip
-                        contentStyle={{
-                          background: "#0f172a",
-                          border: "1px solid #1e293b",
-                          borderRadius: "10px",
-                          fontSize: "12px",
-                          color: "#e2e8f0",
-                        }}
-                        formatter={(value: any, name: any) => [
-                          `${Number(value).toFixed(2)} Mbps`,
-                          name === "rxMbps" ? "↓ Download" : "↑ Upload",
-                        ]}
-                        labelStyle={{ color: "#94a3b8", fontSize: "11px" }}
-                      />
-                      <Area
-                        type="monotone"
-                        dataKey="rxMbps"
-                        name="rxMbps"
-                        stroke="#10b981"
-                        strokeWidth={2}
-                        fill="url(#rxGrad)"
-                        dot={false}
-                        activeDot={{ r: 4, fill: "#10b981" }}
-                      />
-                      <Area
-                        type="monotone"
-                        dataKey="txMbps"
-                        name="txMbps"
-                        stroke="#f97316"
-                        strokeWidth={2}
-                        fill="url(#txGrad)"
-                        dot={false}
-                        activeDot={{ r: 4, fill: "#f97316" }}
-                      />
-                    </AreaChart>
-                  </ResponsiveContainer>
+                  <Line data={trafficChartData} options={trafficOptions} />
                 )}
-                <div className="flex items-center gap-4 mt-1 px-1">
-                  <span className="flex items-center gap-1.5 text-[11px] text-slate-500">
-                    <span className="h-2.5 w-5 rounded-full bg-emerald-500 inline-block" />
-                    ↓ Download (RX)
-                  </span>
-                  <span className="flex items-center gap-1.5 text-[11px] text-slate-500">
-                    <span className="h-2.5 w-5 rounded-full bg-orange-500 inline-block" />
-                    ↑ Upload (TX)
-                  </span>
-                </div>
               </CardContent>
             </Card>
 
@@ -808,7 +864,7 @@ export default function DashboardPage() {
                   </CardHeader>
                   <CardContent>
                     <div className="overflow-x-auto">
-                      <table className="w-full text-xs">
+                      <table className="w-full text-xs tabular-nums">
                         <thead>
                           <tr className="border-b border-slate-100 dark:border-slate-800">
                             <th className="text-left py-2 px-2 text-slate-400 font-semibold uppercase tracking-wide text-[10px]">#</th>
@@ -895,107 +951,40 @@ export default function DashboardPage() {
           </section>
 
           {/* ── Billing Charts Section ───────────────────────────────── */}
-          <section className="grid gap-4 xl:grid-cols-3">
-            <Card className="xl:col-span-2">
-              <CardHeader>
-                <CardTitle>Monthly Revenue</CardTitle>
-                <CardDescription>Collections compared with monthly targets.</CardDescription>
-              </CardHeader>
-              <CardContent className="h-80">
-                <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart data={data.revenueData}>
-                    <defs>
-                      <linearGradient id="revenue" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="#2563eb" stopOpacity={0.35} />
-                        <stop offset="95%" stopColor="#2563eb" stopOpacity={0} />
-                      </linearGradient>
-                    </defs>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                    <XAxis dataKey="month" tickLine={false} axisLine={false} />
-                    <YAxis tickLine={false} axisLine={false} tickFormatter={(value) => `₱${Number(value) / 1000}k`} />
-                    <Tooltip formatter={(value) => [`₱${Number(value).toLocaleString("en-PH")}`, ""]} />
-                    <Area type="monotone" dataKey="revenue" stroke="#2563eb" strokeWidth={3} fill="url(#revenue)" />
-                    <Area type="monotone" dataKey="target" stroke="#10b981" strokeDasharray="5 5" strokeWidth={2} fill="transparent" />
-                  </AreaChart>
-                </ResponsiveContainer>
-              </CardContent>
-            </Card>
-
+          <section className="grid gap-4">
             <Card>
               <CardHeader>
-                <CardTitle>Paid vs Unpaid</CardTitle>
-                <CardDescription>Current billing cycle status mix.</CardDescription>
+                <CardTitle className="text-balance">Monthly Revenue</CardTitle>
+                <CardDescription className="text-pretty">Collections compared with monthly targets.</CardDescription>
               </CardHeader>
-              <CardContent className="h-80 flex flex-col justify-between">
-                <div className="h-64">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <PieChart>
-                      <Pie data={data.paidUnpaidData} dataKey="value" innerRadius={60} outerRadius={90} paddingAngle={4}>
-                        {data.paidUnpaidData.map((entry, index) => (
-                          <Cell key={entry.name} fill={chartColors[index % chartColors.length]} />
-                        ))}
-                      </Pie>
-                      <Tooltip />
-                    </PieChart>
-                  </ResponsiveContainer>
-                </div>
-                <div className="grid grid-cols-3 gap-2 text-center text-xs text-slate-500 dark:text-slate-400">
-                  {data.paidUnpaidData.map((item, index) => (
-                    <span key={item.name} className="flex flex-col items-center">
-                      <span className="flex items-center gap-1.5 font-medium">
-                        <span className="h-2 w-2 rounded-full" style={{ backgroundColor: chartColors[index % chartColors.length] }} />
-                        {item.name}
-                      </span>
-                      <span className="font-bold text-slate-900 dark:text-white mt-0.5">{item.value}</span>
-                    </span>
+              <CardContent>
+                <div className="grid gap-3 sm:grid-cols-3 mb-4">
+                  {[
+                    { label: "This Month", value: formatCurrency(data.stats.monthlyRevenue), tone: "text-blue-600" },
+                    { label: "Six-Month Collections", value: formatCurrency(data.revenueData.reduce((sum, item) => sum + item.revenue, 0)), tone: "text-emerald-600" },
+                    { label: "Six-Month Target", value: formatCurrency(data.revenueData.reduce((sum, item) => sum + item.target, 0)), tone: "text-violet-600" },
+                  ].map((item) => (
+                    <div key={item.label} className="rounded-xl border border-slate-100 dark:border-slate-800 px-4 py-3">
+                      <p className="text-xs font-medium text-slate-500 dark:text-slate-400">{item.label}</p>
+                      <p className={cn("mt-1 text-lg font-bold tabular-nums", item.tone)}>{item.value}</p>
+                    </div>
                   ))}
+                </div>
+                <div className="h-80">
+                  <Line data={revenueChartData} options={revenueOptions} />
                 </div>
               </CardContent>
             </Card>
           </section>
 
           <section className="grid gap-4 xl:grid-cols-3">
-            <Card>
+            <Card className="xl:col-span-2">
               <CardHeader>
-                <CardTitle>Customer Growth</CardTitle>
-                <CardDescription>Subscriber count trend.</CardDescription>
+                <CardTitle className="text-balance">Customer Growth</CardTitle>
+                <CardDescription className="text-pretty">Accumulated subscriber count across the last six months.</CardDescription>
               </CardHeader>
               <CardContent className="h-72">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={data.growthData}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                    <XAxis dataKey="month" tickLine={false} axisLine={false} />
-                    <YAxis tickLine={false} axisLine={false} />
-                    <Tooltip />
-                    <Bar dataKey="customers" fill="#10b981" radius={[8, 8, 0, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardHeader>
-                <CardTitle>Plan Distribution</CardTitle>
-                <CardDescription>Active subscribers by internet package.</CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                {data.planDistributionData.map((plan, index) => (
-                  <div key={plan.name}>
-                    <div className="mb-2 flex items-center justify-between text-sm">
-                      <span className="font-medium text-slate-700 dark:text-slate-200">{plan.name}</span>
-                      <span className="text-slate-500 dark:text-slate-400 font-bold">{plan.customers}</span>
-                    </div>
-                    <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800">
-                      <div
-                        className="h-2 rounded-full"
-                        style={{
-                          width: `${(plan.customers / maxPlanCustomers) * 100}%`,
-                          backgroundColor: chartColors[index % chartColors.length],
-                        }}
-                      />
-                    </div>
-                  </div>
-                ))}
+                <Line data={growthChartData} options={growthOptions} />
               </CardContent>
             </Card>
 
@@ -1019,7 +1008,11 @@ export default function DashboardPage() {
               </CardHeader>
               <CardContent className="space-y-2">
                 {!data.deadlineCustomers || data.deadlineCustomers.length === 0 ? (
-                  <p className="text-xs text-slate-400 text-center py-8">🎉 No customers due within 3 days.</p>
+                  <div className="flex flex-col items-center gap-1 py-8 text-center">
+                    <CalendarClock className="size-6 text-slate-300 dark:text-slate-600" />
+                    <p className="text-sm font-medium text-slate-600 dark:text-slate-300">No customers due within 3 days</p>
+                    <p className="text-xs text-slate-400">You are all caught up.</p>
+                  </div>
                 ) : (
                   <div className="space-y-2 max-h-[320px] overflow-y-auto pr-1">
                     {data.deadlineCustomers.map((cust) => (
@@ -1064,6 +1057,36 @@ export default function DashboardPage() {
                     ))}
                   </div>
                 )}
+              </CardContent>
+            </Card>
+          </section>
+
+          {/* Account Health Overview */}
+          <section>
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-balance">Account Health Overview</CardTitle>
+                <CardDescription className="text-pretty">Customer activity and payment workload at a glance.</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <div className="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(220px,1fr)]">
+                  <div className="h-72">
+                    <Line data={accountHealthChartData} options={healthOptions} />
+                  </div>
+                  <div className="grid content-start grid-cols-2 gap-3">
+                    {accountHealthData.map((item) => (
+                      <div key={item.name} className="rounded-xl border border-slate-100 px-4 py-3 dark:border-slate-800">
+                        <div className="flex items-center gap-2">
+                          <span className="size-2.5 rounded-full" style={{ backgroundColor: item.color }} />
+                          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">{item.name}</p>
+                        </div>
+                        <p className="mt-2 text-2xl font-bold tabular-nums text-slate-900 dark:text-white">
+                          {item.value.toLocaleString("en-PH")}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
               </CardContent>
             </Card>
           </section>

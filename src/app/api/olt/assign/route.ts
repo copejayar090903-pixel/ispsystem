@@ -2,13 +2,16 @@ import { NextResponse } from "next/server";
 import { cache } from "@/src/lib/redis";
 import { createSupabaseServerClient } from "@/src/lib/supabase";
 import {
+  getVsolOltBridgeConfig,
   getVsolOltConfig,
   normalizeSerial,
   parseVsolOltSnapshot,
+  readVsolOltBridgeSnapshot,
   readVsolOnus,
 } from "@/src/lib/vsol-olt";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 
 export async function POST(request: Request) {
   try {
@@ -26,7 +29,9 @@ export async function POST(request: Request) {
 
     let onus;
     if (body.snapshot === undefined) {
-      onus = await readVsolOnus(getVsolOltConfig());
+      onus = getVsolOltBridgeConfig()
+        ? (await readVsolOltBridgeSnapshot()).onus
+        : await readVsolOnus(getVsolOltConfig());
     } else {
       try {
         onus = parseVsolOltSnapshot(body.snapshot).onus;

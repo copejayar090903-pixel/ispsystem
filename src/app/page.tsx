@@ -152,6 +152,7 @@ export default function Home() {
   const [renewalReceiptFile, setRenewalReceiptFile] = useState<File | null>(null);
   const [renewalReceiptPreview, setRenewalReceiptPreview] = useState<string | null>(null);
   const [renewalOcrScanning, setRenewalOcrScanning] = useState(false);
+  const [renewalDragOver, setRenewalDragOver] = useState(false);
   const [renewalOcrDetected, setRenewalOcrDetected] = useState<ParsedReceipt | null>(null);
   const [renewalSubmitting, setRenewalSubmitting] = useState(false);
 
@@ -330,6 +331,17 @@ export default function Home() {
       clearTimeout(safetyTimer);
       setRenewalOcrScanning(false);
     }
+  };
+
+  const handleRenewalDrop = (e: React.DragEvent<HTMLLabelElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setRenewalDragOver(false);
+    const files = e.dataTransfer.files;
+    const file = files && files.length > 0
+      ? files[0]
+      : Array.from(e.dataTransfer.items ?? []).map((item) => item.getAsFile()).find(Boolean) ?? null;
+    if (file) void handleRenewalReceiptUpload(file);
   };
 
   const handleRegularReceiptUpload = async (file: File) => {
@@ -815,12 +827,22 @@ export default function Home() {
 
                             {/* File Upload Box */}
                             {!renewalReceiptPreview ? (
-                              <label className="group flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-900/40 p-6 text-center cursor-pointer hover:border-blue-500 hover:bg-blue-50/20 dark:hover:border-blue-500/50 transition-all">
+                              <label
+                                onDragEnter={(e) => { e.preventDefault(); setRenewalDragOver(true); }}
+                                onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; setRenewalDragOver(true); }}
+                                onDragLeave={(e) => { e.preventDefault(); setRenewalDragOver(false); }}
+                                onDrop={handleRenewalDrop}
+                                className={`group flex flex-col items-center justify-center rounded-2xl border-2 border-dashed p-6 text-center cursor-pointer transition-all ${
+                                  renewalDragOver
+                                    ? "border-blue-500 bg-blue-50 dark:bg-blue-500/10"
+                                    : "border-slate-300 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-900/40 hover:border-blue-500 hover:bg-blue-50/20 dark:hover:border-blue-500/50"
+                                }`}
+                              >
                                 <div className="h-12 w-12 rounded-2xl bg-blue-100 dark:bg-blue-500/10 flex items-center justify-center text-blue-600 dark:text-blue-400 mb-2 group-hover:scale-105 transition-transform">
                                   <Upload className="h-6 w-6" />
                                 </div>
                                 <p className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                                  Tap to upload or paste (Ctrl+V) receipt image
+                                  {renewalDragOver ? "Drop the receipt image here" : "Tap to upload or drop (or paste Ctrl+V) receipt image"}
                                 </p>
                                 <p className="text-[10px] text-slate-400 mt-1">
                                   Drag &amp; drop, browse, or paste screenshot from clipboard. OCR will auto-detect Ref No and Amount.
@@ -917,7 +939,7 @@ export default function Home() {
                                   Transaction Date
                                 </label>
                                 <Input
-                                  placeholder="e.g. Oct 17, 2026"
+                                  placeholder="e.g. 2026-10-17"
                                   value={renewalDate}
                                   onChange={(e) => setRenewalDate(e.target.value)}
                                   className="h-10 rounded-xl text-sm"

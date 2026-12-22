@@ -37,6 +37,19 @@ interface SidebarItem {
 
 const sidebarItems: SidebarItem[] = [
   { href: "/admin/dashboard",  label: "Dashboard",      icon: LayoutDashboard },
+  {
+    href: "/admin/network",
+    label: "Network Monitoring",
+    icon: Network,
+    children: [
+      { href: "/admin/network", label: "Overview", icon: LayoutDashboard },
+      { href: "/admin/mikrotik", label: "Router Monitoring", icon: Router },
+      { href: "/admin/pppoe", label: "PPPoE Sessions", icon: Wifi },
+      { href: "/admin/topology", label: "Bandwidth / Topology", icon: GitFork },
+      { href: "/admin/olt", label: "OLT & ONU Management", icon: Signal },
+      { href: "/admin/logs", label: "Monitoring Logs", icon: ScrollText },
+    ],
+  },
   { href: "/admin/renewals",   label: "Renewal Submissions", icon: RefreshCw },
   { href: "/admin/customers",  label: "Customers",      icon: Users },
   { href: "/admin/pppoe",      label: "PPPoE Accounts", icon: Wifi },
@@ -127,19 +140,19 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void 
   return (
     <aside
       className={cn(
-        "fixed inset-y-0 left-0 z-40 w-72 border-r border-slate-200/80 bg-white/90 backdrop-blur-xl transition-transform duration-300 dark:border-slate-800 dark:bg-slate-950/90",
+        "fixed inset-y-0 left-0 z-40 w-72 border-r border-blue-950/40 bg-[#102a66] text-white shadow-2xl transition-transform duration-300",
         open ? "translate-x-0" : "-translate-x-full",
       )}
     >
       {/* Logo Section */}
-      <div className="flex h-16 items-center justify-between border-b border-slate-200 px-5 dark:border-slate-800">
+      <div className="flex h-16 items-center justify-between border-b border-white/10 px-5">
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-600 to-emerald-500 text-white shadow-lg shadow-blue-500/20">
+          <div className="flex h-10 w-10 items-center justify-center rounded-2xl border border-cyan-300/30 bg-cyan-400/10 text-cyan-300 shadow-lg shadow-blue-950/30">
             <Network className="h-5 w-5" />
           </div>
           <div>
-            <p className="text-sm font-semibold tracking-tight">Devcop IT Solution</p>
-            <p className="text-xs text-slate-500 dark:text-slate-400">v1.0</p>
+            <p className="text-sm font-bold tracking-tight text-white">CopeNet</p>
+            <p className="text-[10px] font-medium text-blue-200">ISP Management System</p>
           </div>
         </div>
         <Button variant="ghost" size="icon" className="lg:hidden" onClick={onClose} aria-label="Close sidebar">
@@ -182,8 +195,8 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void 
                 className={cn(
                   "flex items-center justify-between rounded-2xl px-3 py-2.5 text-sm font-medium transition group",
                   active
-                    ? "bg-slate-950 text-white shadow-sm dark:bg-white dark:text-slate-950"
-                    : "text-slate-600 hover:bg-slate-100 hover:text-slate-950 dark:text-slate-300 dark:hover:bg-slate-900 dark:hover:text-white",
+                    ? "bg-blue-700 text-white shadow-lg shadow-blue-950/30"
+                    : "text-blue-100/80 hover:bg-white/10 hover:text-white",
                 )}
               >
                 <div className="flex items-center gap-3">
@@ -245,10 +258,10 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void 
 
 
       {/* Footer */}
-      <div className="absolute bottom-0 left-0 right-0 border-t border-slate-200 bg-white/50 p-4 backdrop-blur dark:border-slate-800 dark:bg-slate-950/50">
+      <div className="absolute bottom-0 left-0 right-0 border-t border-white/10 bg-[#0d2457]/95 p-4 backdrop-blur">
         <Button
           variant="ghost"
-          className="w-full justify-start text-slate-600 dark:text-slate-400"
+          className="w-full justify-start text-blue-100 hover:bg-white/10 hover:text-white"
           onClick={() => void handleSignOut()}
         >
           <LogOut className="h-4 w-4 mr-2" />

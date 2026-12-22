@@ -57,7 +57,7 @@ type MacMappingResponse = {
 };
 
 type ConnectionStatus = "checking" | "connected" | "failed";
-type ConnectionSource = "local" | "server" | null;
+type ConnectionSource = "local" | "server" | "remote" | null;
 
 const readingStatusLabel: Record<CustomerReading["readingStatus"], string> = {
   mapping_required: "MAC not matched",
@@ -142,7 +142,7 @@ export default function OltPage() {
         );
       }
       setConnectionStatus("connected");
-      setConnectionSource("server");
+      setConnectionSource(testPayload.source === "bridge" ? "remote" : "server");
       connectionTestPassed = true;
 
       const response = await fetch("/api/olt/readings", { cache: "no-store" });
@@ -281,9 +281,11 @@ export default function OltPage() {
           detail={
             connectionSource === "local"
               ? "Local browser connector"
-              : connectionSource === "server"
-                ? "Server-side SNMP"
-                : "SNMP v1/v2c"
+              : connectionSource === "remote"
+                ? "InstaBox OLT bridge"
+                : connectionSource === "server"
+                  ? "Server-side SNMP"
+                  : "SNMP v1/v2c"
           }
         />
         {data ? (

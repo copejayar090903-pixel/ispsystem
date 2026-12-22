@@ -428,6 +428,76 @@ export async function testVsolOltConnection(config: VsolOltConfig): Promise<void
   }
 }
 
+export type VsolOltBridgeConfig = {
+  url: string;
+  token: string | null;
+};
+
+export function getVsolOltBridgeConfig(): VsolOltBridgeConfig | null {
+  const raw = process.env.OLT_BRIDGE_URL?.trim();
+  if (!raw) return null;
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new Error("OLT_BRIDGE_URL must be a valid URL.");
+  }
+  if (!["http:", "https:"].includes(url.protocol)) {
+    throw new Error("OLT_BRIDGE_URL must start with http:// or https://.");
+  }
+  return {
+    url: url.toString().replace(/\/$/, ""),
+    token: process.env.OLT_BRIDGE_TOKEN?.trim() || null,
+  };
+}
+
+async function fetchOltBridge(
+  bridge: VsolOltBridgeConfig,
+  path: string,
+): Promise<Response> {
+  const query = bridge.token ? `?token=${encodeURIComponent(bridge.token)}` : "";
+  try {
+    return await fetch(`${bridge.url}${path}${query}`, {
+      cache: "no-store",
+      signal: AbortSignal.timeout(60000),
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(`Could not reach the remote OLT bridge: ${message}`);
+  }
+}
+
+async function oltBridgeError(response: Response, fallback: string): Promise<Error> {
+  try {
+    const payload = (await response.json()) as { error?: unknown };
+    if (typeof payload.error === "string" && payload.error.trim()) {
+      return new Error(payload.error);
+    }
+  } catch {
+    // The bridge did not return JSON.
+  }
+  return new Error(`${fallback} (HTTP ${response.status}).`);
+}
+
+export async function testVsolOltBridgeConnection(): Promise<void> {
+  const bridge = getVsolOltBridgeConfig();
+  if (!bridge) throw new Error("OLT_BRIDGE_URL is not configured.");
+  const response = await fetchOltBridge(bridge, "/test");
+  if (!response.ok) {
+    throw await oltBridgeError(response, "OLT bridge connection test failed");
+  }
+}
+
+export async function readVsolOltBridgeSnapshot(): Promise<VsolOltSnapshot> {
+  const bridge = getVsolOltBridgeConfig();
+  if (!bridge) throw new Error("OLT_BRIDGE_URL is not configured.");
+  const response = await fetchOltBridge(bridge, "/snapshot");
+  if (!response.ok) {
+    throw await oltBridgeError(response, "OLT bridge could not read the OLT");
+  }
+  return parseVsolOltSnapshot(await response.json());
+}
+
 function connectionTestError(error: Error): Error {
   if (/timed?\s*out|timeout/i.test(error.message)) {
     return new Error(
