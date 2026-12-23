@@ -148,8 +148,14 @@ export async function POST(request: Request) {
       due_date: payload.due_date || null,
       pppoe_username: payload.pppoe_username.trim(),
       plan_id: payload.plan_id || null,
-      status: payload.status || "active",
     };
+
+    // Keep the current status on edit unless the caller sends one. New customers default to active.
+    if (payload.status) {
+      customerData.status = payload.status;
+    } else if (!payload.id) {
+      customerData.status = "active";
+    }
 
     if ("olt_pon" in payload) {
       customerData.olt_pon = payload.olt_pon?.trim() || null;

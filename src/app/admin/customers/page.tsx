@@ -3,7 +3,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { type ColumnDef } from "@tanstack/react-table";
 import { Archive, Download, Eye, MoreHorizontal, Plus, Wifi, WifiOff, X, Loader2, Unplug, CreditCard, Trash2 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -163,6 +163,7 @@ export default function CustomersPage() {
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
   const [isMobileDetailOpen, setIsMobileDetailOpen] = useState(false);
   const [routerError, setRouterError] = useState<string | null>(null);
+  const autoSyncRunning = useRef(false);
 
   const [tab, setTab] = useState<"all" | "paid" | "unpaid">("all");
 
@@ -243,6 +244,8 @@ export default function CustomersPage() {
   // Auto-sync active connections that do not exist in the database yet
   useEffect(() => {
     if (loading || activeSessions.length === 0 || secrets.length === 0) return;
+    if (autoSyncRunning.current) return;
+    autoSyncRunning.current = true;
 
     async function autoSync() {
       // 1. Sync new customers
@@ -354,6 +357,8 @@ export default function CustomersPage() {
       // 3. Auto-expire customers whose due date has passed
       const overdueActiveCustomers = dbCustomers.filter((customer) => {
         if (!customer.due_date) return false;
+        // Skip customers that are already marked unpaid/inactive instead of expiring them again
+        if (customer.status === "unpaid" || customer.status === "inactive" || customer.status === "disabled" || customer.status === "deleted") return false;
 
         // Find if they are currently active on MikroTik and not already expired
         const secret = secrets.find((s) => s.name === customer.pppoe_username);
@@ -368,7 +373,6 @@ export default function CustomersPage() {
 
       let didUpdateAfterExpire = false;
       if (overdueActiveCustomers.length > 0) {
-        const expiredPlan = plans.find((p) => p.speed === "Expired-Profile");
         for (const customer of overdueActiveCustomers) {
           try {
             console.log(`Auto-expiring customer ${customer.pppoe_username} (due date was ${customer.due_date})`);
@@ -382,6 +386,13 @@ export default function CustomersPage() {
             });
 
             if (res.ok) {
+              // Reflect the new profile locally so the next sync run does not expire the same customer again
+              setSecrets((prev) =>
+                prev.map((s) =>
+                  s.name === customer.pppoe_username ? { ...s, profile: "Expired-Profile" } : s,
+                ),
+              );
+
               // Kick active connection so they reconnect under Expired-Profile immediately
               try {
                 await fetch("/api/mikrotik/disconnect", {
@@ -433,7 +444,9 @@ export default function CustomersPage() {
       }
     }
 
-    void autoSync();
+    void autoSync().finally(() => {
+      autoSyncRunning.current = false;
+    });
   }, [activeSessions, dbCustomers, secrets, plans, loading]);
 
   const allCustomers = useMemo(() => {
@@ -609,7 +622,7 @@ export default function CustomersPage() {
         pppoe_username: values.pppoeUsername,
         pppoe_password: values.pppoePassword || undefined,
         plan_id: selectedPlan?.id || null,
-        status: "active",
+        ...(editingCustomer ? {} : { status: "active" }),
         address: values.address || null,
         installation_date: values.installationDate,
         due_date: values.dueDate ? new Date(values.dueDate).toISOString() : null,
