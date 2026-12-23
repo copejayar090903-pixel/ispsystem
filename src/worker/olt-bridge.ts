@@ -12,6 +12,7 @@ const bindHost = process.env.OLT_BRIDGE_HOST?.trim() || "127.0.0.1";
 const bridgeToken = process.env.OLT_BRIDGE_TOKEN?.trim() || null;
 const allowedOrigins = readAllowedOrigins();
 const oltConfig = getVsolOltConfig();
+let snapshotInFlight: Promise<Awaited<ReturnType<typeof readVsolOltSnapshot>>> | null = null;
 
 const server = createServer((request, response) => {
   void handleRequest(request, response).catch((error: unknown) => {
@@ -122,7 +123,14 @@ async function handleRequest(
     return;
   }
 
-  const snapshot = await readVsolOltSnapshot(oltConfig);
+  // Share one snapshot between concurrent callers so the OLT never gets
+  // several SNMP walks at the same time.
+  if (!snapshotInFlight) {
+    snapshotInFlight = readVsolOltSnapshot(oltConfig).finally(() => {
+      snapshotInFlight = null;
+    });
+  }
+  const snapshot = await snapshotInFlight;
   sendJson(response, 200, snapshot);
 }
 

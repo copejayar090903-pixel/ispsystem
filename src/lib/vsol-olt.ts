@@ -572,11 +572,11 @@ export async function readVsolOnus(config: VsolOltConfig): Promise<OltOnu[]> {
   });
 
   try {
-    const [serials, rxValues, txValues] = await Promise.all([
-      walkSubtree(session, config.oids.serial),
-      walkSubtree(session, config.oids.rxPower),
-      walkSubtree(session, config.oids.txPower),
-    ]);
+    // The VSOL OLT drops requests when several SNMP walks run at the same
+    // time, so walk the tables one after another.
+    const serials = await walkSubtree(session, config.oids.serial);
+    const rxValues = await walkSubtree(session, config.oids.rxPower);
+    const txValues = await walkSubtree(session, config.oids.txPower);
 
     const indices = new Set([
       ...serials.keys(),
@@ -608,25 +608,20 @@ export async function readVsolOnus(config: VsolOltConfig): Promise<OltOnu[]> {
 export async function readVsolOltSnapshot(
   config: VsolOltConfig,
 ): Promise<VsolOltSnapshot> {
-  const [onusResult, macLocationsResult] = await Promise.allSettled([
-    readVsolOnus(config),
-    readVsolLanMacLocations(config),
-  ]);
-  if (onusResult.status === "rejected") {
-    throw onusResult.reason;
+  const onus = await readVsolOnus(config);
+  let macLocations: Array<[string, VsolOnuLocation[]]> = [];
+  let macLocationsError: string | null = null;
+  try {
+    macLocations = Array.from(await readVsolLanMacLocations(config));
+  } catch (error) {
+    macLocationsError = errorMessage(error);
   }
 
   return {
     capturedAt: new Date().toISOString(),
-    onus: onusResult.value,
-    macLocations:
-      macLocationsResult.status === "fulfilled"
-        ? Array.from(macLocationsResult.value)
-        : [],
-    macLocationsError:
-      macLocationsResult.status === "rejected"
-        ? errorMessage(macLocationsResult.reason)
-        : null,
+    onus,
+    macLocations,
+    macLocationsError,
   };
 }
 
