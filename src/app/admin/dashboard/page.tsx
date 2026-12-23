@@ -1,1097 +1,1534 @@
 "use client";
 
-import { useState, useEffect, useRef, useCallback, useMemo } from "react";
-import {
-  Chart as ChartJS,
-  CategoryScale,
-  LinearScale,
-  PointElement,
-  LineElement,
-  Filler,
-  Tooltip as ChartTooltip,
-  Legend as ChartLegend,
-  type ChartOptions,
-} from "chart.js";
-import { Line } from "react-chartjs-2";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import {
   Activity,
+  AlertCircle,
   AlertTriangle,
   ArrowDown,
   ArrowUp,
+  BarChart3,
+  CalendarDays,
+  CheckCircle2,
+  ChevronRight,
+  Clock,
+  Cpu,
+  CreditCard,
+  Database,
+  Download,
+  FileText,
+  Gauge,
+  HardDrive,
+  MemoryStick,
+  Printer,
   RefreshCw,
   Router,
+  Search,
+  Server,
+  ShieldCheck,
   Signal,
-  Cpu,
-  MemoryStick,
-  Clock,
+  TrendingUp,
+  UserCheck,
   Users,
+  Wallet,
   Wifi,
-  Bell,
-  CalendarClock,
-  Send,
+  X,
 } from "lucide-react";
-import { toast } from "sonner";
-import { PageHeader } from "@/src/components/admin/page-header";
+import {
+  Area,
+  AreaChart,
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Pie,
+  PieChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+import { KpiCard, type KpiTone } from "@/src/components/admin/kpi-card";
 import { Button } from "@/src/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/src/components/ui/card";
-import { Badge } from "@/src/components/ui/badge";
+import { Card, CardContent } from "@/src/components/ui/card";
 import { Skeleton } from "@/src/components/ui/skeleton";
 import { cn, formatCurrency } from "@/src/lib/utils";
+import type {
+  AlertSeverity,
+  HealthStatus,
+  NocOverview,
+  NocRange,
+  RevenuePeriod,
+  WorkflowStatus,
+} from "@/src/lib/noc-types";
 
-ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Filler, ChartTooltip, ChartLegend);
+const POLL_INTERVAL_MS = 30_000;
 
-// ─── Types ────────────────────────────────────────────────────────────────────
+const PERIOD_TABS: Array<{ value: RevenuePeriod; label: string }> = [
+  { value: "daily", label: "Daily" },
+  { value: "weekly", label: "Weekly" },
+  { value: "monthly", label: "Monthly" },
+  { value: "yearly", label: "Yearly" },
+];
 
-type DeadlineCustomer = {
-  id: string;
-  full_name: string;
-  account_number: string;
-  pppoe_username: string;
-  due_date: string;
-  contact_number: string | null;
-  days_left: number;
+const USAGE_RANGE_OPTIONS: Array<{ value: NocRange; label: string }> = [
+  { value: "7d", label: "Last 7 Days" },
+  { value: "30d", label: "This Month" },
+  { value: "90d", label: "Last 90 Days" },
+  { value: "12m", label: "Last 12 Months" },
+];
+
+const tooltipStyle = {
+  backgroundColor: "#0f172a",
+  border: "1px solid #1e293b",
+  borderRadius: 12,
+  color: "#e2e8f0",
+  fontSize: 12,
 };
 
-type DashboardData = {
-  stats: {
-    totalCustomers: number;
-    activeCustomers: number;
-    disconnectedCustomers: number;
-    overdueAccounts: number;
-    pendingPayments: number;
-    monthlyRevenue: number;
-    onlinePppoe: number;
-    offlinePppoe: number;
-  };
-  revenueData: Array<{ month: string; revenue: number; target: number }>;
-  growthData: Array<{ month: string; customers: number }>;
-  deadlineCustomers: DeadlineCustomer[];
-};
-
-type MikrotikSnapshot = {
-  time: string;
-  cpuLoad: number;
-  memoryUsedPct: number;
-  activeSessions: number;
-  rxMbps: number;
-  txMbps: number;
-};
-
-type MikrotikRealtimeData = {
-  ok: boolean;
-  timestamp: string;
-  error?: string;
-  code?: string;
-  router?: {
-    name: string;
-    version: string;
-    uptime: string;
-    boardName: string;
-    platform: string;
-  };
-  sessions?: {
-    active: number;
-    list: Array<{ user: string; address: string; uptime: string; callerId: string; bytesIn: number; bytesOut: number }>;
-  };
-  system?: {
-    cpuLoad: number;
-    memoryUsedPct: number;
-    freeMemoryMb: number;
-    totalMemoryMb: number;
-    usedMemoryMb: number;
-  };
-  traffic?: {
-    totalRxBytes: number;
-    totalTxBytes: number;
-    interfaces: Array<{ name: string; type: string; rxBytes: number; txBytes: number }>;
-  };
-};
-
-// ─── Constants ────────────────────────────────────────────────────────────────
-
-const POLL_INTERVAL_MS   = 3_000;  // 3 second realtime
-const MAX_HISTORY_POINTS = 60;     // last 60 points (~3 min window)
-
-// ─── Chart.js helpers ─────────────────────────────────────────────────────────
-
-const AXIS_COLOR = "#94a3b8";
-const GRID_COLOR = "rgba(148, 163, 184, 0.18)";
-
-type LineChartSetup = {
-  yMax?: number;
-  yTick?: (value: number) => string;
-  showLegend?: boolean;
-  showPoints?: boolean;
-  tooltipLabel?: (label: string, value: number) => string;
-};
-
-function createLineOptions(setup: LineChartSetup = {}): ChartOptions<"line"> {
-  const { yMax, yTick, showLegend = true, showPoints = false, tooltipLabel } = setup;
-  return {
-    responsive: true,
-    maintainAspectRatio: false,
-    animation: { duration: 250 },
-    interaction: { mode: "index", intersect: false },
-    plugins: {
-      legend: {
-        display: showLegend,
-        labels: {
-          usePointStyle: true,
-          pointStyle: "circle",
-          boxWidth: 8,
-          boxHeight: 8,
-          padding: 16,
-          color: "#64748b",
-          font: { size: 11 },
-        },
-      },
-      tooltip: {
-        backgroundColor: "#0f172a",
-        titleColor: "#94a3b8",
-        bodyColor: "#e2e8f0",
-        borderColor: "#1e293b",
-        borderWidth: 1,
-        cornerRadius: 10,
-        padding: 10,
-        boxWidth: 8,
-        boxHeight: 8,
-        usePointStyle: true,
-        titleFont: { size: 11 },
-        bodyFont: { size: 12 },
-        callbacks: tooltipLabel
-          ? { label: (ctx) => tooltipLabel(ctx.dataset.label ?? "", Number(ctx.parsed.y ?? 0)) }
-          : undefined,
-      },
-    },
-    scales: {
-      x: {
-        grid: { display: false },
-        border: { display: false },
-        ticks: {
-          color: AXIS_COLOR,
-          font: { size: 10 },
-          maxRotation: 0,
-          autoSkip: true,
-          maxTicksLimit: 8,
-        },
-      },
-      y: {
-        beginAtZero: true,
-        max: yMax,
-        grid: { color: GRID_COLOR },
-        border: { display: false },
-        ticks: {
-          color: AXIS_COLOR,
-          font: { size: 10 },
-          padding: 8,
-          callback: yTick ? (value) => yTick(Number(value)) : undefined,
-        },
-      },
-    },
-    elements: {
-      line: { tension: 0.35, borderWidth: 2 },
-      point: showPoints
-        ? { radius: 4, hoverRadius: 6, hitRadius: 12 }
-        : { radius: 0, hoverRadius: 4, hitRadius: 12 },
-    },
-  };
-}
-
-const cpuOptions = createLineOptions({
-  yMax: 100,
-  yTick: (value) => `${value}%`,
-  tooltipLabel: (label, value) => `${label}: ${value}%`,
-});
-
-const trafficOptions = createLineOptions({
-  yTick: (value) => `${value} Mbps`,
-  tooltipLabel: (label, value) => `${label}: ${value.toFixed(2)} Mbps`,
-});
-
-const revenueOptions = createLineOptions({
-  showPoints: true,
-  yTick: (value) => `₱${Math.round(value / 1000)}k`,
-  tooltipLabel: (label, value) => `${label}: ${formatCurrency(value)}`,
-});
-
-const growthOptions = createLineOptions({
-  showLegend: false,
-  showPoints: true,
-  tooltipLabel: (_label, value) => `${value.toLocaleString("en-PH")} subscribers`,
-});
-
-const healthOptions = createLineOptions({
-  showLegend: false,
-  showPoints: true,
-  tooltipLabel: (_label, value) => `${value.toLocaleString("en-PH")} accounts`,
-});
-
-// ─── Helpers ─────────────────────────────────────────────────────────────────
-
-function formatBytes(bytes: number): string {
-  if (bytes === 0) return "0 B";
+function formatBytes(bytes: number) {
+  if (!bytes || bytes <= 0) return "0 B";
   const units = ["B", "KB", "MB", "GB", "TB"];
-  const i = Math.floor(Math.log(bytes) / Math.log(1024));
-  return `${(bytes / Math.pow(1024, i)).toFixed(i === 0 ? 0 : 2)} ${units[i]}`;
+  const index = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
+  return `${(bytes / Math.pow(1024, index)).toFixed(index === 0 ? 0 : 2)} ${units[index]}`;
 }
 
-// ─── Dashboard Page ───────────────────────────────────────────────────────────
+function formatDateTime(value: string | null | undefined) {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleString("en-PH", {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function formatAgo(value: string | null | undefined) {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  const seconds = Math.max(0, Math.floor((Date.now() - date.getTime()) / 1000));
+  if (seconds < 60) return `${seconds}s ago`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  return `${Math.floor(hours / 24)}d ago`;
+}
+
+function rangeDateLabel(range: NocRange, end: Date) {
+  const days = range === "7d" ? 7 : range === "90d" ? 90 : range === "12m" ? 365 : 30;
+  const start = new Date(end.getTime() - (days - 1) * 86400000);
+  const fmt = (date: Date) =>
+    date.toLocaleDateString("en-PH", { month: "short", day: "numeric", year: "numeric" });
+  return `${fmt(start)} - ${fmt(end)}`;
+}
+
+const workflowStyles: Record<WorkflowStatus, { text: string; icon: typeof CheckCircle2; iconClass: string }> = {
+  completed: { text: "text-emerald-600", icon: CheckCircle2, iconClass: "bg-emerald-100 text-emerald-600" },
+  pending: { text: "text-slate-500", icon: Clock, iconClass: "bg-slate-100 text-slate-400" },
+  processing: { text: "text-blue-600", icon: RefreshCw, iconClass: "bg-blue-100 text-blue-600" },
+  failed: { text: "text-rose-600", icon: AlertTriangle, iconClass: "bg-rose-100 text-rose-600" },
+};
+
+const severityStyles: Record<AlertSeverity, { dot: string; text: string; label: string }> = {
+  critical: { dot: "bg-rose-500", text: "text-rose-600", label: "Critical" },
+  warning: { dot: "bg-amber-500", text: "text-amber-600", label: "Warning" },
+  info: { dot: "bg-blue-500", text: "text-blue-600", label: "Info" },
+  resolved: { dot: "bg-emerald-500", text: "text-emerald-600", label: "Resolved" },
+};
+
+const healthStyles: Record<HealthStatus, { color: string; bg: string }> = {
+  healthy: { color: "text-emerald-600", bg: "bg-emerald-100 text-emerald-600" },
+  warning: { color: "text-amber-600", bg: "bg-amber-100 text-amber-600" },
+  critical: { color: "text-rose-600", bg: "bg-rose-100 text-rose-600" },
+  neutral: { color: "text-slate-500", bg: "bg-slate-100 text-slate-500" },
+};
+
+const healthIcons: Record<string, typeof Activity> = {
+  network_uptime: Activity,
+  bandwidth: Gauge,
+  pppoe: Users,
+  devices: Server,
+  mikrotik: Router,
+  olt: Signal,
+  database: Database,
+  backup: HardDrive,
+  security: ShieldCheck,
+};
+
+function DonutGauge({ value, label, color }: { value: number | null; label: string; color: string }) {
+  const pct = Math.max(0, Math.min(100, value ?? 0));
+  const radius = 32;
+  const circumference = 2 * Math.PI * radius;
+  const dash = (pct / 100) * circumference;
+  return (
+    <div className="flex flex-col items-center">
+      <div className="relative h-[88px] w-[88px]">
+        <svg viewBox="0 0 88 88" className="h-full w-full -rotate-90">
+          <circle cx="44" cy="44" r={radius} fill="none" stroke="#e2e8f0" strokeWidth="8" />
+          <circle
+            cx="44"
+            cy="44"
+            r={radius}
+            fill="none"
+            stroke={color}
+            strokeWidth="8"
+            strokeLinecap="round"
+            strokeDasharray={`${dash} ${circumference - dash}`}
+          />
+        </svg>
+        <div className="absolute inset-0 flex items-center justify-center">
+          <span className="text-base font-bold tabular-nums text-slate-900">
+            {value !== null ? `${value}%` : "—"}
+          </span>
+        </div>
+      </div>
+      <span className="mt-1 text-[10px] font-medium uppercase tracking-wide text-slate-500">{label}</span>
+    </div>
+  );
+}
+
+function PanelHeader({
+  icon: Icon,
+  iconClass,
+  title,
+  action,
+}: {
+  icon?: typeof Activity;
+  iconClass?: string;
+  title: string;
+  action?: React.ReactNode;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-2 px-5 pt-4">
+      <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
+        {Icon ? <Icon className={cn("h-4 w-4", iconClass ?? "text-blue-600")} /> : null}
+        {title}
+      </h3>
+      {action}
+    </div>
+  );
+}
 
 export default function DashboardPage() {
-  const [data, setData] = useState<DashboardData | null>(null);
+  const [data, setData] = useState<NocOverview | null>(null);
+  const [range, setRange] = useState<NocRange>("30d");
+  const [revenuePeriod, setRevenuePeriod] = useState<RevenuePeriod>("daily");
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [alertFilter, setAlertFilter] = useState<"all" | AlertSeverity>("all");
+  const [modal, setModal] = useState<"router" | "olt" | "onus" | null>(null);
+  const [onuSearch, setOnuSearch] = useState("");
+  const [acknowledging, setAcknowledging] = useState<string | null>(null);
+  const queryKey = `${range}|${revenuePeriod}`;
+  const queryRef = useRef(queryKey);
+  queryRef.current = queryKey;
+  const inFlightRef = useRef(false);
 
-  // Customer name mapping for per-client traffic
-  const [customerNameMap, setCustomerNameMap] = useState<Record<string, string>>({});
-
-  // MikroTik realtime state
-  const [mikrotik, setMikrotik]               = useState<MikrotikRealtimeData | null>(null);
-  const [mikrotikHistory, setMikrotikHistory] = useState<MikrotikSnapshot[]>([]);
-  const [mikrotikConnected, setMikrotikConnected] = useState<boolean | null>(null);
-  const intervalRef  = useRef<ReturnType<typeof setInterval> | null>(null);
-  // Store previous cumulative byte counters to compute throughput
-  const prevBytesRef = useRef<{ rxBytes: number; txBytes: number; ts: number } | null>(null);
-
-  // Reminder sending state
-  const [sendingReminder, setSendingReminder] = useState<Record<string, boolean>>({});
-
-  // ── Dashboard data ─────────────────────────────────────────────────────────
-  async function loadDashboardData() {
-    setLoading(true);
+  const load = useCallback(async (activeRange: NocRange, activePeriod: RevenuePeriod, silent = false) => {
+    const activeKey = `${activeRange}|${activePeriod}`;
+    if (silent && inFlightRef.current) return;
+    inFlightRef.current = true;
+    if (silent) setRefreshing(true);
+    else setLoading(true);
     try {
-      const response = await fetch("/api/dashboard/stats", { cache: "no-store" });
-      const payload = await response.json();
-      if (!response.ok) throw new Error(payload.error ?? "Failed to load dashboard data.");
-      setData(payload);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Failed to load dashboard stats.");
+      const res = await fetch(
+        `/api/noc/overview?range=${activeRange}&period=${activePeriod}`,
+        { cache: "no-store" },
+      );
+      const payload = await res.json();
+      if (!res.ok) throw new Error(payload.error ?? "Failed to load NOC overview.");
+      if (queryRef.current !== activeKey) return;
+      setData(payload as NocOverview);
+      setError(null);
+    } catch (loadError) {
+      setError(loadError instanceof Error ? loadError.message : "Failed to load NOC overview.");
     } finally {
-      setLoading(false);
-    }
-  }
-
-  // Load customer name map for per-client traffic display
-  async function loadCustomerNames() {
-    try {
-      const res = await fetch("/api/customers", { cache: "no-store" });
-      if (res.ok) {
-        const data = await res.json();
-        const map: Record<string, string> = {};
-        (data.customers || []).forEach((c: any) => {
-          if (c.pppoe_username && c.full_name) {
-            map[c.pppoe_username] = c.full_name;
-          }
-        });
-        setCustomerNameMap(map);
+      inFlightRef.current = false;
+      if (queryRef.current === activeKey) {
+        setLoading(false);
+        setRefreshing(false);
       }
-    } catch {
-      // Silently fail — usernames will be shown as fallback
     }
-  }
+  }, []);
 
-  // Send deadline reminder
-  async function handleSendReminder(customerId: string, customerName: string) {
-    setSendingReminder((prev) => ({ ...prev, [customerId]: true }));
+  useEffect(() => {
+    void load(range, revenuePeriod);
+  }, [load, range, revenuePeriod]);
+
+  useEffect(() => {
+    const interval = setInterval(() => {
+      if (document.visibilityState === "visible") void load(range, revenuePeriod, true);
+    }, POLL_INTERVAL_MS);
+    return () => clearInterval(interval);
+  }, [load, range, revenuePeriod]);
+
+  const acknowledgeAlert = async (id: string) => {
+    setAcknowledging(id);
     try {
-      const res = await fetch(`/api/billing/reminders/${customerId}`, {
+      const res = await fetch("/api/network/alerts/acknowledge", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ channels: ["email", "sms"] }),
+        body: JSON.stringify({ ids: [id] }),
       });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Failed to send reminder.");
-      toast.success(`Reminder sent to ${customerName}`);
-    } catch (err: any) {
-      toast.error(err.message || "Failed to send reminder.");
+      if (res.ok) await load(range, revenuePeriod, true);
     } finally {
-      setSendingReminder((prev) => ({ ...prev, [customerId]: false }));
+      setAcknowledging(null);
     }
+  };
+
+  const exportCsv = () => {
+    if (!data) return;
+    const rows: Array<[string, string, string]> = [
+      ["Section", "Metric", "Value"],
+      ["Subscribers", "Total", String(data.subscribers.total)],
+      ["Subscribers", "Active", String(data.subscribers.active)],
+      ["Subscribers", "Disconnected", String(data.subscribers.disconnected)],
+      ["Subscribers", "Expired", String(data.subscribers.expired)],
+      ["Subscribers", "New registrations (" + data.range + ")", String(data.subscribers.newRegistrations)],
+      ["Financial", "Revenue this month", String(data.financial.revenueThisMonth)],
+      ["Financial", "Collected payments", String(data.financial.collectedPayments)],
+      ["Financial", "Outstanding balance", String(data.financial.outstandingBalance)],
+      ["Financial", "Overdue invoices", String(data.financial.overdueInvoices)],
+      ["Financial", "Pending payments", String(data.financial.pendingPayments)],
+      ["Network", "Online PPPoE sessions", String(data.network.onlinePppoe)],
+      ["Network", "Offline subscribers", String(data.network.offlineSubscribers)],
+      ["Network", "Active routers", `${data.network.activeRouters}/${data.network.totalRouters}`],
+      ["Network", "Online OLTs", `${data.network.onlineOlts}/${data.network.totalOlts}`],
+      ["Network", "Online ONUs", `${data.network.onlineOnus}/${data.network.totalOnus}`],
+      ["Revenue", "Period", data.revenue.period],
+      ["Revenue", "Period total", String(data.revenue.total)],
+      ["Revenue", "Daily", String(data.revenue.daily)],
+      ["Revenue", "Weekly", String(data.revenue.weekly)],
+      ["Revenue", "Monthly", String(data.revenue.monthly)],
+      ["Revenue", "Annual", String(data.revenue.annual)],
+      ["MikroTik", "Router", data.mikrotik.name],
+      ["MikroTik", "Status", data.mikrotik.status],
+      ["MikroTik", "Version", data.mikrotik.version],
+      ["MikroTik", "CPU %", String(data.mikrotik.cpuLoad ?? "")],
+      ["MikroTik", "Memory %", String(data.mikrotik.memoryUsedPct ?? "")],
+      ["MikroTik", "Uptime", data.mikrotik.uptime],
+      ["OLT", "Status", data.olt.status],
+      ["OLT", "Source", data.olt.source ?? ""],
+      ["OLT", "Total ONUs", String(data.olt.totalOnus ?? "")],
+      ["OLT", "Online ONUs", String(data.olt.onlineOnus ?? "")],
+      ["OLT", "LOS ONUs", String(data.olt.losOnus ?? "")],
+      ["PPPoE", "Active sessions", String(data.pppoe.active)],
+      ["PPPoE", "Failed attempts", String(data.pppoe.failedAttempts)],
+      ["PPPoE", "Auth success rate", String(data.pppoe.successRate ?? "")],
+      ...data.plans.map(
+        (plan) =>
+          ["Plan", plan.planName, `${plan.subscribers} subscribers / ${plan.revenue}`] as [string, string, string],
+      ),
+      ...data.alerts.map(
+        (alert) =>
+          ["Alert", `${alert.severity} · ${alert.target}`, alert.description] as [string, string, string],
+      ),
+    ];
+    const csv = rows
+      .map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(","))
+      .join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `devcop-noc-${data.range}-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const pppoeDonut = useMemo(() => {
+    if (!data) return [];
+    return [
+      { name: "Successful", value: data.pppoe.active, color: "#10b981" },
+      { name: "Failed", value: data.pppoe.failedAttempts, color: "#f43f5e" },
+      { name: "Disconnected", value: data.pppoe.disconnected, color: "#cbd5e1" },
+    ];
+  }, [data]);
+
+  const donutData = pppoeDonut.filter((item) => item.value > 0);
+
+  const filteredAlerts = useMemo(() => {
+    if (!data) return [];
+    if (alertFilter === "all") return data.alerts;
+    return data.alerts.filter((alert) => alert.severity === alertFilter);
+  }, [data, alertFilter]);
+
+  const filteredOnus = useMemo(() => {
+    if (!data) return [];
+    const search = onuSearch.trim().toLowerCase();
+    if (!search) return data.olt.onus;
+    return data.olt.onus.filter((onu) =>
+      [onu.serial, onu.pon, onu.onuId].some((value) => (value ?? "").toLowerCase().includes(search)),
+    );
+  }, [data, onuSearch]);
+
+  if (loading && !data) {
+    return (
+      <>
+        <div className="flex items-center justify-between">
+          <Skeleton className="h-10 w-48" />
+          <Skeleton className="h-9 w-64" />
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+          {Array.from({ length: 5 }).map((_, index) => (
+            <Skeleton key={index} className="h-32 rounded-2xl" />
+          ))}
+        </div>
+        <div className="grid gap-4 xl:grid-cols-12">
+          <Skeleton className="h-80 rounded-2xl xl:col-span-6" />
+          <Skeleton className="h-80 rounded-2xl xl:col-span-3" />
+          <Skeleton className="h-80 rounded-2xl xl:col-span-3" />
+        </div>
+      </>
+    );
   }
 
-  // ── MikroTik polling ────────────────────────────────────────────────────────
-  const pollMikrotik = useCallback(async () => {
-    try {
-      const res = await fetch("/api/mikrotik/realtime", { cache: "no-store" });
-      const payload: MikrotikRealtimeData = await res.json();
+  if (!data) {
+    return (
+      <>
+        <h1 className="text-2xl font-bold text-slate-900">Dashboard</h1>
+        <Card className="border-rose-200">
+          <CardContent className="flex flex-col items-start gap-3 py-6">
+            <p className="text-sm font-medium text-rose-700">
+              {error ?? "The dashboard data could not be loaded."}
+            </p>
+            <Button variant="outline" onClick={() => void load(range, revenuePeriod)}>
+              <RefreshCw className="h-4 w-4" /> Try again
+            </Button>
+          </CardContent>
+        </Card>
+      </>
+    );
+  }
 
-      setMikrotik(payload);
-      setMikrotikConnected(payload.ok);
+  const capturedDate = new Date(data.capturedAt);
+  const revenueSpark = data.revenue.series.slice(-14).map((point) => point.revenue);
+  const pendingSpark = data.revenue.series.slice(-14).map((point) => point.pending);
+  const usageSeries = data.usage.series.slice(-60);
+  const pppoeSuccess = data.pppoe.successRate;
 
-      if (payload.ok && payload.system && payload.sessions) {
-        const now = new Date();
-        const timeLabel = now.toLocaleTimeString("en-PH", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-        const nowTs = now.getTime();
-
-        // Compute traffic throughput from byte counter diffs
-        const rxBytes = payload.traffic?.totalRxBytes ?? 0;
-        const txBytes = payload.traffic?.totalTxBytes ?? 0;
-        let rxMbps = 0;
-        let txMbps = 0;
-
-        if (prevBytesRef.current) {
-          const dtMs  = nowTs - prevBytesRef.current.ts;
-          if (dtMs > 0) {
-            const dtSec = dtMs / 1000;
-            rxMbps = ((rxBytes - prevBytesRef.current.rxBytes) * 8) / dtSec / 1_000_000;
-            txMbps = ((txBytes - prevBytesRef.current.txBytes) * 8) / dtSec / 1_000_000;
-            // Guard against counter resets or negative diffs
-            rxMbps = Math.max(0, parseFloat(rxMbps.toFixed(2)));
-            txMbps = Math.max(0, parseFloat(txMbps.toFixed(2)));
-          }
-        }
-        prevBytesRef.current = { rxBytes, txBytes, ts: nowTs };
-
-        setMikrotikHistory((prev) => {
-          const next: MikrotikSnapshot = {
-            time: timeLabel,
-            cpuLoad: payload.system!.cpuLoad,
-            memoryUsedPct: payload.system!.memoryUsedPct,
-            activeSessions: payload.sessions!.active,
-            rxMbps,
-            txMbps,
-          };
-          return [...prev, next].slice(-MAX_HISTORY_POINTS);
-        });
-      }
-    } catch {
-      setMikrotikConnected(false);
-      setMikrotik({ ok: false, timestamp: new Date().toISOString(), error: "Failed to reach MikroTik." });
-    }
-  }, []);
-
-  useEffect(() => {
-    void loadDashboardData();
-    void loadCustomerNames();
-  }, []);
-
-  useEffect(() => {
-    void pollMikrotik();
-    intervalRef.current = setInterval(() => void pollMikrotik(), POLL_INTERVAL_MS);
-    return () => {
-      if (intervalRef.current) clearInterval(intervalRef.current);
-    };
-  }, [pollMikrotik]);
-
-  // ── Chart.js line chart data ────────────────────────────────────────────────
-  const cpuMemoryChartData = useMemo(
-    () => ({
-      labels: mikrotikHistory.map((point) => point.time),
-      datasets: [
-        {
-          label: "CPU Load",
-          data: mikrotikHistory.map((point) => point.cpuLoad),
-          borderColor: "#2563eb",
-          backgroundColor: "rgba(37, 99, 235, 0.08)",
-          fill: true,
-        },
-        {
-          label: "Memory Used",
-          data: mikrotikHistory.map((point) => point.memoryUsedPct),
-          borderColor: "#8b5cf6",
-          backgroundColor: "transparent",
-          borderDash: [4, 3],
-          fill: false,
-        },
-      ],
-    }),
-    [mikrotikHistory]
+  const paymentTotal = Math.max(
+    1,
+    data.paymentTracking.paidSubscriptions +
+      data.paymentTracking.pendingPayments +
+      data.paymentTracking.overdueAccounts +
+      data.paymentTracking.failedTransactions,
   );
+  const paymentPct = (value: number) => `${Math.round((value / paymentTotal) * 1000) / 10}%`;
 
-  const trafficChartData = useMemo(
-    () => ({
-      labels: mikrotikHistory.map((point) => point.time),
-      datasets: [
-        {
-          label: "Download (RX)",
-          data: mikrotikHistory.map((point) => point.rxMbps),
-          borderColor: "#10b981",
-          backgroundColor: "rgba(16, 185, 129, 0.08)",
-          fill: true,
-        },
-        {
-          label: "Upload (TX)",
-          data: mikrotikHistory.map((point) => point.txMbps),
-          borderColor: "#f97316",
-          backgroundColor: "transparent",
-          fill: false,
-        },
-      ],
-    }),
-    [mikrotikHistory]
-  );
+  const planMaxRevenue = Math.max(...data.plans.map((plan) => plan.revenue), 1);
+  const planColors = ["bg-blue-600", "bg-indigo-500", "bg-violet-500", "bg-sky-400", "bg-purple-300", "bg-slate-300"];
 
-  const revenueChartData = useMemo(
-    () => ({
-      labels: (data?.revenueData ?? []).map((item) => item.month),
-      datasets: [
-        {
-          label: "Collections",
-          data: (data?.revenueData ?? []).map((item) => item.revenue),
-          borderColor: "#2563eb",
-          backgroundColor: "rgba(37, 99, 235, 0.08)",
-          fill: true,
-        },
-        {
-          label: "Monthly Target",
-          data: (data?.revenueData ?? []).map((item) => item.target),
-          borderColor: "#10b981",
-          backgroundColor: "transparent",
-          borderDash: [6, 4],
-          borderWidth: 2,
-          fill: false,
-        },
-      ],
-    }),
-    [data?.revenueData]
-  );
+  const topKpis: Array<{
+    label: string;
+    value: string | number;
+    icon: typeof Users;
+    tone: KpiTone;
+    change?: number | null;
+    detail?: string;
+    sparkline?: number[];
+    href: string;
+  }> = [
+    {
+      label: "Total Subscribers",
+      value: data.subscribers.total,
+      icon: Users,
+      tone: "blue",
+      change: data.subscribers.newChangePct,
+      detail: "new registrations",
+      sparkline: data.subscribers.trend,
+      href: "/admin/customers",
+    },
+    {
+      label: "Total Revenue (This Month)",
+      value: formatCurrency(data.financial.revenueThisMonth),
+      icon: Wallet,
+      tone: "emerald",
+      change: data.financial.revenueChangePct,
+      detail: "from last month",
+      sparkline: revenueSpark,
+      href: "/admin/payments",
+    },
+    {
+      label: "Collected Payments",
+      value: formatCurrency(data.financial.collectedPayments),
+      icon: CreditCard,
+      tone: "violet",
+      change: data.revenue.changePct,
+      detail: "vs previous period",
+      sparkline: revenueSpark,
+      href: "/admin/payments",
+    },
+    {
+      label: "Outstanding Balance",
+      value: formatCurrency(data.financial.outstandingBalance),
+      icon: AlertCircle,
+      tone: "amber",
+      detail: `${data.financial.overdueInvoices} overdue invoice${data.financial.overdueInvoices === 1 ? "" : "s"}`,
+      sparkline: pendingSpark,
+      href: "/admin/billing",
+    },
+    {
+      label: "Active Connections",
+      value: data.network.onlinePppoe,
+      icon: CheckCircle2,
+      tone: "emerald",
+      detail: `${data.network.offlineSubscribers} offline · ${data.subscribers.active} active`,
+      sparkline: data.network.pppoeTrend,
+      href: "/admin/pppoe",
+    },
+  ];
 
-  const growthChartData = useMemo(
-    () => ({
-      labels: (data?.growthData ?? []).map((item) => item.month),
-      datasets: [
-        {
-          label: "Subscribers",
-          data: (data?.growthData ?? []).map((item) => item.customers),
-          borderColor: "#10b981",
-          backgroundColor: "rgba(16, 185, 129, 0.08)",
-          fill: true,
-        },
-      ],
-    }),
-    [data?.growthData]
-  );
-
-  const accountHealthData = useMemo(
-    () =>
-      data
-        ? [
-            { name: "Total", value: data.stats.totalCustomers, color: "#2563eb" },
-            { name: "Active", value: data.stats.activeCustomers, color: "#10b981" },
-            { name: "Disconnected", value: data.stats.disconnectedCustomers, color: "#64748b" },
-            { name: "Overdue", value: data.stats.overdueAccounts, color: "#f59e0b" },
-            { name: "Pending Payment", value: data.stats.pendingPayments, color: "#8b5cf6" },
-          ]
-        : [],
-    [data]
-  );
-
-  const accountHealthChartData = useMemo(
-    () => ({
-      labels: accountHealthData.map((item) => item.name),
-      datasets: [
-        {
-          label: "Accounts",
-          data: accountHealthData.map((item) => item.value),
-          borderColor: "#2563eb",
-          backgroundColor: "rgba(37, 99, 235, 0.08)",
-          fill: true,
-        },
-      ],
-    }),
-    [accountHealthData]
-  );
-
-  // ── Render ─────────────────────────────────────────────────────────────────
   return (
     <>
-      <PageHeader
-        title="Dashboard"
-        description="Overview of your network and ISP services"
-        actions={
-          <>
-            <Button
-              variant="outline"
-              onClick={() => void loadDashboardData()}
-              disabled={loading}
-              aria-label="Refresh dashboard data"
-              title="Refresh dashboard data"
-              size="icon"
-            >
-              <RefreshCw className={cn("size-4", loading && "animate-spin")} />
-            </Button>
-            <Button variant="outline" className="gap-2">
-              <CalendarClock className="size-4" />
-              Last 24 Hours
-            </Button>
-          </>
-        }
-      />
-
-      {loading || !data ? (
-        <div className="space-y-6">
-          <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
-              <Skeleton key={i} className="h-24 w-full rounded-2xl" />
-            ))}
-          </section>
-          <div className="grid gap-4 xl:grid-cols-3">
-            <Skeleton className="h-96 xl:col-span-2 rounded-2xl" />
-            <Skeleton className="h-96 rounded-2xl" />
-          </div>
+      {/* ── Page header ───────────────────────────────────────────────── */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900">Dashboard</h1>
+          <p className="mt-0.5 flex items-center gap-1 text-xs text-slate-500">
+            <Link href="/admin/dashboard" className="hover:text-blue-600">Home</Link>
+            <ChevronRight className="h-3 w-3" />
+            <span className="font-medium text-slate-700">Dashboard</span>
+          </p>
         </div>
-      ) : (
-        <>
-          {/* Stats Grid */}
-          <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            {[
-              {
-                label: "Total Subscribers",
-                value: data.stats.totalCustomers,
-                icon: Users,
-                iconClass: "bg-blue-50 text-blue-600 dark:bg-blue-500/10 dark:text-blue-400",
-                detail: "Registered customers",
-              },
-              {
-                label: "Active Users",
-                value: data.stats.activeCustomers,
-                icon: Wifi,
-                iconClass: "bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-400",
-                detail: "Active subscriptions",
-              },
-              {
-                label: "Pending / Unpaid",
-                value: data.stats.pendingPayments + data.stats.overdueAccounts,
-                icon: AlertTriangle,
-                iconClass: "bg-amber-50 text-amber-600 dark:bg-amber-500/10 dark:text-amber-400",
-                detail: "Needs attention",
-              },
-              {
-                label: "Network Uptime",
-                value: mikrotik?.router?.uptime ? mikrotik.router.uptime : "—",
-                icon: Activity,
-                iconClass: "bg-violet-50 text-violet-600 dark:bg-violet-500/10 dark:text-violet-400",
-                detail: mikrotikConnected ? "System online" : "Status unavailable",
-              },
-            ].map((stat) => {
-              const Icon = stat.icon;
-              return (
-                <Card key={stat.label}>
-                  <CardContent className="flex items-start justify-between gap-3 p-5">
-                    <div className="min-w-0">
-                      <p className="text-xs font-medium text-slate-500 dark:text-slate-400">{stat.label}</p>
-                      <p className="mt-1.5 truncate text-2xl font-bold tabular-nums text-slate-950 dark:text-white">
-                        {typeof stat.value === "number" ? stat.value.toLocaleString("en-PH") : stat.value}
-                      </p>
-                      <p className="mt-1 truncate text-xs text-slate-500 dark:text-slate-400">{stat.detail}</p>
-                    </div>
-                    <div className={cn("flex size-11 shrink-0 items-center justify-center rounded-xl", stat.iconClass)}>
-                      <Icon className="size-5" />
-                    </div>
-                  </CardContent>
-                </Card>
-              );
-            })}
-          </section>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex h-9 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 shadow-sm">
+            <CalendarDays className="h-4 w-4 text-slate-400" />
+            {rangeDateLabel(range, capturedDate)}
+            <span className="hidden text-[10px] font-normal text-slate-400 lg:inline">
+              · Updated {capturedDate.toLocaleTimeString("en-PH", { hour: "2-digit", minute: "2-digit" })}
+            </span>
+          </span>
+          <Button
+            variant="outline"
+            size="icon"
+            onClick={() => void load(range, revenuePeriod, true)}
+            disabled={refreshing}
+            aria-label="Refresh network statistics"
+            title="Refresh network statistics"
+          >
+            <RefreshCw className={cn("h-4 w-4", refreshing && "animate-spin")} />
+          </Button>
+          <Button
+            variant="outline"
+            size="icon"
+            onClick={() => window.print()}
+            aria-label="Export PDF"
+            title="Export PDF"
+          >
+            <Printer className="h-4 w-4" />
+          </Button>
+          <Button
+            onClick={exportCsv}
+            className="h-9 bg-blue-600 px-4 text-xs font-semibold shadow-sm hover:bg-blue-700"
+          >
+            <Download className="h-4 w-4" /> Export Report
+          </Button>
+        </div>
+      </div>
 
-          {/* ── MikroTik Real-time Section ───────────────────────────── */}
-          <section className="space-y-4">
-            {/* Section header */}
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Router className="h-5 w-5 text-blue-500" />
-                <h2 className="text-balance text-base font-bold text-slate-800 dark:text-slate-200">MikroTik Live Monitor</h2>
-                <Badge
-                  variant={mikrotikConnected === null ? "info" : mikrotikConnected ? "success" : "danger"}
-                  className="gap-1 flex items-center text-[11px]"
-                >
-                  {mikrotikConnected === null ? (
-                    <span className="h-2 w-2 rounded-full bg-slate-400 animate-pulse inline-block" />
-                  ) : mikrotikConnected ? (
-                    <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse inline-block" />
-                  ) : (
-                    <span className="h-2 w-2 rounded-full bg-red-500 inline-block" />
-                  )}
-                  {mikrotikConnected === null ? "Connecting..." : mikrotikConnected ? "Live" : "Offline"}
-                </Badge>
-                <span className="text-[11px] text-slate-400">
-                  Polling every {POLL_INTERVAL_MS / 1000}s
+      {error ? (
+        <div className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-800">
+          <AlertTriangle className="h-4 w-4 shrink-0" />
+          {error} Showing the last data loaded.
+        </div>
+      ) : null}
+
+      {/* ── Top KPI row ───────────────────────────────────────────────── */}
+      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+        {topKpis.map((kpi) => (
+          <KpiCard
+            key={kpi.label}
+            label={kpi.label}
+            value={kpi.value}
+            icon={kpi.icon}
+            tone={kpi.tone}
+            change={kpi.change}
+            detail={kpi.detail}
+            sparkline={kpi.sparkline}
+            href={kpi.href}
+          />
+        ))}
+      </section>
+
+      {/* ── Row 2: Revenue + MikroTik + OLT ───────────────────────────── */}
+      <section className="grid gap-4 xl:grid-cols-12">
+        <Card className="flex flex-col xl:col-span-6">
+          <div className="flex flex-wrap items-start justify-between gap-2 px-5 pt-4">
+            <div>
+              <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
+                <BarChart3 className="h-4 w-4 text-blue-600" /> Revenue Overview
+              </h3>
+              <div className="mt-1 flex flex-wrap items-baseline gap-2">
+                <span className="text-2xl font-bold tabular-nums tracking-tight text-slate-900">
+                  {formatCurrency(data.revenue.total)}
                 </span>
+                {data.revenue.changePct !== null ? (
+                  <span
+                    className={cn(
+                      "text-xs font-semibold",
+                      data.revenue.changePct >= 0 ? "text-emerald-600" : "text-rose-600",
+                    )}
+                  >
+                    {data.revenue.changePct >= 0 ? "↑" : "↓"} {Math.abs(data.revenue.changePct)}% vs previous period
+                  </span>
+                ) : (
+                  <span className="text-xs text-slate-400">No prior period data</span>
+                )}
               </div>
-              {mikrotik?.router && (
-                <div className="hidden sm:flex items-center gap-4 text-xs text-slate-500">
-                  <span className="flex items-center gap-1">
-                    <Router className="h-3.5 w-3.5" />
-                    {mikrotik.router.name}
-                  </span>
-                  <span className="flex items-center gap-1">
-                    <Clock className="h-3.5 w-3.5" />
-                    Up: {mikrotik.router.uptime}
-                  </span>
-                  <span className="text-slate-300 dark:text-slate-700">v{mikrotik.router.version}</span>
+            </div>
+            <div className="flex items-center gap-0.5 rounded-full bg-slate-100 p-1">
+              {PERIOD_TABS.map((tab) => (
+                <button
+                  key={tab.value}
+                  onClick={() => setRevenuePeriod(tab.value)}
+                  className={cn(
+                    "rounded-full px-3 py-1 text-[11px] font-semibold transition",
+                    revenuePeriod === tab.value
+                      ? "bg-blue-600 text-white shadow-sm"
+                      : "text-slate-500 hover:text-slate-800",
+                  )}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="flex-1 px-3 pb-3 pt-2">
+            <div className="h-[230px]">
+              {data.revenue.series.length > 0 ? (
+                <ResponsiveContainer width="100%" height="100%">
+                  <AreaChart data={data.revenue.series} margin={{ top: 10, right: 14, left: -6, bottom: 0 }}>
+                    <defs>
+                      <linearGradient id="revenueFill" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.28} />
+                        <stop offset="95%" stopColor="#3b82f6" stopOpacity={0.02} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                    <XAxis
+                      dataKey="label"
+                      tick={{ fontSize: 10, fill: "#94a3b8" }}
+                      axisLine={false}
+                      tickLine={false}
+                      minTickGap={22}
+                    />
+                    <YAxis
+                      tick={{ fontSize: 10, fill: "#94a3b8" }}
+                      axisLine={false}
+                      tickLine={false}
+                      tickFormatter={(value) => `₱${Math.round(Number(value) / 1000)}K`}
+                    />
+                    <Tooltip
+                      contentStyle={tooltipStyle}
+                      formatter={(value: any) => [formatCurrency(Number(value)), "Verified revenue"]}
+                    />
+                    <Area
+                      type="monotone"
+                      dataKey="revenue"
+                      stroke="#2563eb"
+                      strokeWidth={2.5}
+                      fill="url(#revenueFill)"
+                      dot={{ r: 3, fill: "#fff", stroke: "#2563eb", strokeWidth: 2 }}
+                      activeDot={{ r: 5 }}
+                    />
+                  </AreaChart>
+                </ResponsiveContainer>
+              ) : (
+                <div className="flex h-full items-center justify-center text-xs text-slate-400">
+                  No revenue data for this period.
                 </div>
               )}
             </div>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-5 py-2.5 text-[10px] text-slate-500">
+            <span>
+              Daily {formatCurrency(data.revenue.daily)} · Weekly {formatCurrency(data.revenue.weekly)} · Monthly{" "}
+              {formatCurrency(data.revenue.monthly)} · Annual {formatCurrency(data.revenue.annual)}
+            </span>
+            <Link href="/admin/reports" className="text-[11px] font-semibold text-blue-600 hover:underline">
+              View full report
+            </Link>
+          </div>
+        </Card>
 
-            {/* Connection error banner */}
-            {mikrotikConnected === false && (
-              <div className="flex items-center gap-3 rounded-2xl border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/20 px-5 py-3.5 text-sm text-red-700 dark:text-red-400">
-                <AlertTriangle className="h-4 w-4 flex-shrink-0" />
-                <span>
-                  <strong>MikroTik Offline:</strong>{" "}
-                  {mikrotik?.error ?? "Cannot reach router. Check VPN connection."}
-                </span>
+        {/* MikroTik */}
+        <Card className="flex flex-col xl:col-span-3">
+          <div className="flex items-center justify-between px-5 pt-4">
+            <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
+              <span className="h-2 w-2 rounded-full bg-emerald-500" /> Network Health (MikroTik)
+            </h3>
+            <span
+              className={cn(
+                "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold capitalize",
+                data.mikrotik.status === "online"
+                  ? "bg-emerald-50 text-emerald-700"
+                  : data.mikrotik.status === "warning"
+                    ? "bg-amber-50 text-amber-700"
+                    : "bg-rose-50 text-rose-700",
+              )}
+            >
+              <span
+                className={cn(
+                  "h-1.5 w-1.5 rounded-full",
+                  data.mikrotik.status === "online"
+                    ? "bg-emerald-500"
+                    : data.mikrotik.status === "warning"
+                      ? "bg-amber-500"
+                      : "bg-rose-500",
+                )}
+              />
+              {data.mikrotik.status}
+            </span>
+          </div>
+          <div className="flex flex-1 flex-col px-5 py-3">
+            <div className="text-center">
+              <p className="text-sm font-bold text-slate-900">{data.mikrotik.name}</p>
+              <p className="mt-0.5 text-[11px] font-mono text-slate-500">{data.mikrotik.ip ?? "IP not set"}</p>
+              <p className="text-[10px] text-slate-400">RouterOS {data.mikrotik.version}</p>
+            </div>
+            {data.mikrotik.status === "offline" ? (
+              <div className="mt-3 rounded-xl border border-rose-200 bg-rose-50 p-2 text-[11px] text-rose-700">
+                {data.mikrotik.error ?? "Router is unreachable."}
               </div>
-            )}
-
-            {/* Realtime metric cards */}
-            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-              {/* Active Sessions */}
-              <Card className="relative overflow-hidden">
-                <CardContent className="pt-6 pb-5">
-                  <div className="flex items-start justify-between">
-                    <div>
-                      <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Active Sessions</p>
-                      <p className="mt-1 text-3xl font-bold tabular-nums text-slate-900 dark:text-white">
-                        {mikrotik?.sessions?.active ?? "—"}
-                      </p>
-                      <p className="mt-1 text-[11px] text-emerald-600 dark:text-emerald-400 font-medium flex items-center gap-1">
-                        <Wifi className="h-3 w-3" /> PPPoE online
-                      </p>
-                    </div>
-                    <div className="h-10 w-10 rounded-xl bg-emerald-500/10 flex items-center justify-center text-emerald-500">
-                      <Users className="h-5 w-5" />
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-
-              {/* CPU Load */}
-              <Card className="relative overflow-hidden">
-                <CardContent className="pt-6 pb-5">
-                  <div className="flex items-start justify-between">
-                    <div className="flex-1">
-                      <p className="text-xs font-medium text-slate-500 dark:text-slate-400">CPU Load</p>
-                      <p className="mt-1 text-3xl font-bold tabular-nums text-slate-900 dark:text-white">
-                        {mikrotik?.system?.cpuLoad ?? "—"}{mikrotik?.system ? "%" : ""}
-                      </p>
-                      <div className="mt-2 h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 w-full overflow-hidden">
-                        <div
-                          className={`h-full rounded-full transition-all duration-700 ${
-                            (mikrotik?.system?.cpuLoad ?? 0) > 80
-                              ? "bg-red-500"
-                              : (mikrotik?.system?.cpuLoad ?? 0) > 50
-                              ? "bg-amber-500"
-                              : "bg-blue-500"
-                          }`}
-                          style={{ width: `${mikrotik?.system?.cpuLoad ?? 0}%` }}
-                        />
-                      </div>
-                    </div>
-                    <div className="h-10 w-10 rounded-xl bg-blue-500/10 flex items-center justify-center text-blue-500 ml-3">
-                      <Cpu className="h-5 w-5" />
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-
-              {/* Memory */}
-              <Card className="relative overflow-hidden">
-                <CardContent className="pt-6 pb-5">
-                  <div className="flex items-start justify-between">
-                    <div className="flex-1">
-                      <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Memory Used</p>
-                      <p className="mt-1 text-3xl font-bold tabular-nums text-slate-900 dark:text-white">
-                        {mikrotik?.system?.memoryUsedPct ?? "—"}{mikrotik?.system ? "%" : ""}
-                      </p>
-                      <p className="mt-1 text-[11px] text-slate-400 font-medium">
-                        {mikrotik?.system
-                          ? `${mikrotik.system.usedMemoryMb} / ${mikrotik.system.totalMemoryMb} MB`
-                          : "Connecting..."}
-                      </p>
-                    </div>
-                    <div className="h-10 w-10 rounded-xl bg-violet-500/10 flex items-center justify-center text-violet-500 ml-3">
-                      <MemoryStick className="h-5 w-5" />
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-
-              {/* Uptime */}
-              <Card className="relative overflow-hidden">
-                <CardContent className="pt-6 pb-5">
-                  <div className="flex items-start justify-between">
-                    <div>
-                      <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Router Uptime</p>
-                      <p className="mt-1 text-xl font-bold tabular-nums text-slate-900 dark:text-white leading-tight">
-                        {mikrotik?.router?.uptime ?? "—"}
-                      </p>
-                      <p className="mt-1 text-[11px] text-slate-400 font-medium">
-                        {mikrotik?.router?.boardName ?? "MikroTik"}
-                      </p>
-                    </div>
-                    <div className="h-10 w-10 rounded-xl bg-amber-500/10 flex items-center justify-center text-amber-500">
-                      <Clock className="h-5 w-5" />
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
+            ) : null}
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <DonutGauge value={data.mikrotik.cpuLoad} label="CPU Usage" color="#10b981" />
+              <DonutGauge value={data.mikrotik.memoryUsedPct} label="RAM Usage" color="#3b82f6" />
             </div>
-
-            {/* Traffic metric cards */}
-            <div className="grid gap-4 sm:grid-cols-2">
-              {/* Download RX */}
-              <Card className="relative overflow-hidden">
-                <CardContent className="pt-6 pb-5">
-                  <div className="flex items-start justify-between">
-                    <div className="flex-1">
-                      <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Download (RX)</p>
-                      <p className="mt-1 text-3xl font-bold tabular-nums text-slate-900 dark:text-white">
-                        {mikrotikHistory.length > 0
-                          ? `${mikrotikHistory[mikrotikHistory.length - 1].rxMbps.toFixed(2)}`
-                          : "—"}
-                        {mikrotikHistory.length > 0 && <span className="text-base font-semibold text-slate-400 ml-1">Mbps</span>}
-                      </p>
-                      <p className="mt-1 text-[11px] text-emerald-600 dark:text-emerald-400 font-medium flex items-center gap-1">
-                        <ArrowDown className="h-3 w-3" /> Incoming traffic
-                      </p>
-                    </div>
-                    <div className="h-10 w-10 rounded-xl bg-emerald-500/10 flex items-center justify-center text-emerald-500">
-                      <ArrowDown className="h-5 w-5" />
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-
-              {/* Upload TX */}
-              <Card className="relative overflow-hidden">
-                <CardContent className="pt-6 pb-5">
-                  <div className="flex items-start justify-between">
-                    <div className="flex-1">
-                      <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Upload (TX)</p>
-                      <p className="mt-1 text-3xl font-bold tabular-nums text-slate-900 dark:text-white">
-                        {mikrotikHistory.length > 0
-                          ? `${mikrotikHistory[mikrotikHistory.length - 1].txMbps.toFixed(2)}`
-                          : "—"}
-                        {mikrotikHistory.length > 0 && <span className="text-base font-semibold text-slate-400 ml-1">Mbps</span>}
-                      </p>
-                      <p className="mt-1 text-[11px] text-orange-500 dark:text-orange-400 font-medium flex items-center gap-1">
-                        <ArrowUp className="h-3 w-3" /> Outgoing traffic
-                      </p>
-                    </div>
-                    <div className="h-10 w-10 rounded-xl bg-orange-500/10 flex items-center justify-center text-orange-500">
-                      <ArrowUp className="h-5 w-5" />
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
+            <div className="mt-3 grid grid-cols-2 gap-2 text-[11px] font-semibold">
+              <span className="flex items-center justify-center gap-1 rounded-lg bg-slate-50 py-1.5 text-slate-700">
+                <ArrowDown className="h-3.5 w-3.5 text-blue-500" />
+                {data.mikrotik.rxMbps !== null ? `${data.mikrotik.rxMbps} Mbps` : "—"}
+              </span>
+              <span className="flex items-center justify-center gap-1 rounded-lg bg-slate-50 py-1.5 text-slate-700">
+                <ArrowUp className="h-3.5 w-3.5 text-emerald-500" />
+                {data.mikrotik.txMbps !== null ? `${data.mikrotik.txMbps} Mbps` : "—"}
+              </span>
             </div>
-            <div className="grid gap-4">
-              {/* CPU & Memory line chart */}
-              <Card>
-                <CardHeader className="pb-2">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <CardTitle className="flex items-center gap-2 text-balance text-sm font-semibold">
-                        <Signal className="size-4 text-blue-500" />
-                        CPU & Memory — Live
-                      </CardTitle>
-                      <CardDescription className="mt-0.5 text-pretty text-xs tabular-nums">
-                        Rolling {MAX_HISTORY_POINTS * (POLL_INTERVAL_MS / 1000)}s window · refreshes every {POLL_INTERVAL_MS / 1000}s
-                      </CardDescription>
-                    </div>
-                    <Badge variant="info" className="gap-1 flex items-center text-[11px]">
-                      <Activity className="h-3 w-3 animate-pulse" /> Real-time
-                    </Badge>
-                  </div>
-                </CardHeader>
-                <CardContent className="h-64">
-                  {mikrotikHistory.length === 0 ? (
-                    <div className="h-full flex flex-col items-center justify-center gap-2 text-slate-400">
-                      <Signal className="h-8 w-8 animate-pulse" />
-                      <p className="text-xs">Collecting data...</p>
-                    </div>
-                  ) : (
-                    <Line data={cpuMemoryChartData} options={cpuOptions} />
-                  )}
-                </CardContent>
-              </Card>
-
+            <div className="mt-auto flex items-center justify-between border-t border-slate-100 pt-3 text-[10px] text-slate-500">
+              <span>WAN {data.mikrotik.wanStatus} · PPPoE {data.mikrotik.pppoeServerStatus}</span>
+              <button
+                onClick={() => setModal("router")}
+                className="text-[11px] font-semibold text-blue-600 hover:underline"
+              >
+                View Details →
+              </button>
             </div>
+          </div>
+        </Card>
 
-            {/* Traffic Throughput Chart — full width */}
-            <Card>
-              <CardHeader className="pb-2">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <CardTitle className="flex items-center gap-2 text-balance text-sm font-semibold">
-                      <ArrowDown className="size-4 text-emerald-500" />
-                      Network Traffic — Live Throughput
-                    </CardTitle>
-                    <CardDescription className="mt-0.5 text-pretty text-xs tabular-nums">
-                      Rolling {MAX_HISTORY_POINTS * (POLL_INTERVAL_MS / 1000)}s window · computed from interface byte counter diffs
-                    </CardDescription>
-                  </div>
-                  <Badge variant="info" className="flex items-center gap-1 text-[11px] tabular-nums">
-                    <Activity className="size-3 animate-pulse" /> {POLL_INTERVAL_MS / 1000}s refresh
-                  </Badge>
-                </div>
-              </CardHeader>
-              <CardContent className="h-52">
-                {mikrotikHistory.length < 2 ? (
-                  <div className="h-full flex flex-col items-center justify-center gap-2 text-slate-400">
-                    <Signal className="h-8 w-8 animate-pulse" />
-                    <p className="text-xs">Collecting traffic data...</p>
-                  </div>
-                ) : (
-                  <Line data={trafficChartData} options={trafficOptions} />
+        {/* OLT */}
+        <Card className="flex flex-col xl:col-span-3">
+          <div className="flex items-center justify-between px-5 pt-4">
+            <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
+              <span
+                className={cn(
+                  "h-2 w-2 rounded-full",
+                  data.olt.status === "online"
+                    ? "bg-emerald-500"
+                    : data.olt.status === "offline"
+                      ? "bg-rose-500"
+                      : "bg-slate-400",
                 )}
-              </CardContent>
-            </Card>
+              />
+              OLT Status (VSOL)
+            </h3>
+            <span
+              className={cn(
+                "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold capitalize",
+                data.olt.status === "online"
+                  ? "bg-emerald-50 text-emerald-700"
+                  : data.olt.status === "offline"
+                    ? "bg-rose-50 text-rose-700"
+                    : "bg-slate-100 text-slate-600",
+              )}
+            >
+              <span
+                className={cn(
+                  "h-1.5 w-1.5 rounded-full",
+                  data.olt.status === "online"
+                    ? "bg-emerald-500"
+                    : data.olt.status === "offline"
+                      ? "bg-rose-500"
+                      : "bg-slate-400",
+                )}
+              />
+              {data.olt.status === "not_configured" ? "Not set" : data.olt.status}
+            </span>
+          </div>
+          <div className="flex flex-1 flex-col px-5 py-3">
+            <div className="text-center">
+              <p className="text-sm font-bold text-slate-900">{data.olt.name}</p>
+              <p className="mt-0.5 text-[11px] font-mono text-slate-500">{data.olt.ip ?? "IP not set"}</p>
+            </div>
+            {data.olt.error ? (
+              <p className="mt-2 line-clamp-2 rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[10px] text-rose-700">
+                {data.olt.error}
+              </p>
+            ) : null}
+            <div className="mt-3 grid grid-cols-3 gap-2">
+              <div className="rounded-xl border border-slate-100 bg-slate-50/70 px-2 py-2 text-center">
+                <p className="text-base font-bold tabular-nums text-slate-900">{data.olt.ponPorts.length}</p>
+                <p className="text-[9px] font-medium uppercase tracking-wide text-slate-400">PON Ports</p>
+              </div>
+              <div className="rounded-xl border border-slate-100 bg-slate-50/70 px-2 py-2 text-center">
+                <p className="text-base font-bold tabular-nums text-slate-900">
+                  {data.olt.totalOnus !== null ? data.olt.totalOnus : data.olt.lastReading?.totalOnus ?? "—"}
+                </p>
+                <p className="text-[9px] font-medium uppercase tracking-wide text-slate-400">ONUs</p>
+              </div>
+              <div className="rounded-xl border border-slate-100 bg-slate-50/70 px-2 py-2 text-center">
+                <p className="text-base font-bold tabular-nums text-slate-900">
+                  {data.olt.onlineOnus !== null ? data.olt.onlineOnus : "—"}
+                </p>
+                <p className="text-[9px] font-medium uppercase tracking-wide text-slate-400">Online</p>
+              </div>
+            </div>
+            <div className="mt-3 flex items-center gap-3 rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2.5">
+              <div className="flex items-end gap-0.5">
+                {[10, 18, 12, 22, 16].map((height, index) => (
+                  <span
+                    key={index}
+                    className={cn(
+                      "w-1.5 rounded-sm",
+                      data.olt.status === "online" && data.olt.averageRxDbm !== null
+                        ? "bg-emerald-500"
+                        : "bg-slate-300",
+                    )}
+                    style={{ height }}
+                  />
+                ))}
+              </div>
+              <div className="min-w-0">
+                <p className="text-[10px] font-medium uppercase tracking-wide text-slate-400">Optical Signal</p>
+                <p className="truncate text-xs font-bold text-slate-900">
+                  {data.olt.averageRxDbm !== null
+                    ? `${data.olt.averageRxDbm} dBm`
+                    : data.olt.lastReading?.averageRxDbm !== null && data.olt.lastReading?.averageRxDbm !== undefined
+                      ? `${data.olt.lastReading.averageRxDbm} dBm (saved)`
+                      : "No reading"}
+                </p>
+              </div>
+            </div>
+            <div className="mt-auto flex items-center justify-between border-t border-slate-100 pt-3 text-[10px] text-slate-500">
+              <span>
+                Last sync: {data.olt.lastSync ? formatAgo(data.olt.lastSync) : "never"}
+              </span>
+              <button
+                onClick={() => setModal("olt")}
+                className="text-[11px] font-semibold text-blue-600 hover:underline"
+              >
+                View Details →
+              </button>
+            </div>
+          </div>
+        </Card>
+      </section>
 
-            {/* Per-Client Traffic Table */}
-            {mikrotik?.ok && (mikrotik.sessions?.list.length ?? 0) > 0 && (() => {
-              const sessions = [...(mikrotik.sessions?.list ?? [])]
-                .sort((a, b) => (b.bytesIn + b.bytesOut) - (a.bytesIn + a.bytesOut));
-              const maxTotal = Math.max(...sessions.map(s => s.bytesIn + s.bytesOut), 1);
-
-              return (
-                <Card>
-                  <CardHeader className="pb-2">
-                    <div className="flex items-center justify-between flex-wrap gap-2">
-                      <div>
-                        <CardTitle className="text-sm font-semibold flex items-center gap-2">
-                          <Activity className="h-4 w-4 text-blue-500" />
-                          Per-Client Traffic Usage
-                        </CardTitle>
-                        <CardDescription className="text-xs">
-                          {mikrotik.sessions!.active} active PPPoE clients · cumulative session data · sorted by usage
-                        </CardDescription>
-                      </div>
-                      <Badge variant="success" className="gap-1 text-[11px]">
-                        <Wifi className="h-3 w-3" /> {mikrotik.sessions!.active} online
-                      </Badge>
-                    </div>
-                  </CardHeader>
-                  <CardContent>
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-xs tabular-nums">
-                        <thead>
-                          <tr className="border-b border-slate-100 dark:border-slate-800">
-                            <th className="text-left py-2 px-2 text-slate-400 font-semibold uppercase tracking-wide text-[10px]">#</th>
-                            <th className="text-left py-2 px-2 text-slate-400 font-semibold uppercase tracking-wide text-[10px]">Customer</th>
-                            <th className="text-left py-2 px-2 text-slate-400 font-semibold uppercase tracking-wide text-[10px] hidden sm:table-cell">IP Address</th>
-                            <th className="text-left py-2 px-2 text-slate-400 font-semibold uppercase tracking-wide text-[10px] hidden md:table-cell">Uptime</th>
-                            <th className="text-left py-2 px-2 text-slate-400 font-semibold uppercase tracking-wide text-[10px]">
-                              <span className="flex items-center gap-1"><ArrowDown className="h-3 w-3 text-emerald-500" />Download (RX)</span>
-                            </th>
-                            <th className="text-left py-2 px-2 text-slate-400 font-semibold uppercase tracking-wide text-[10px]">
-                              <span className="flex items-center gap-1"><ArrowUp className="h-3 w-3 text-orange-500" />Upload (TX)</span>
-                            </th>
-                            <th className="text-left py-2 px-2 text-slate-400 font-semibold uppercase tracking-wide text-[10px] hidden lg:table-cell">Usage Bar</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {sessions.map((session, i) => {
-                            const total = session.bytesIn + session.bytesOut;
-                            const pct = Math.round((total / maxTotal) * 100);
-                            const rxPct = total > 0 ? Math.round((session.bytesIn / total) * 100) : 0;
-                            return (
-                              <tr
-                                key={`${session.user}-${i}`}
-                                className="border-b border-slate-50 dark:border-slate-900 hover:bg-slate-50 dark:hover:bg-slate-900/30 transition-colors"
-                              >
-                                <td className="py-2.5 px-2 text-slate-400 font-mono">{i + 1}</td>
-                                <td className="py-2.5 px-2">
-                                  <span className="flex flex-col gap-0.5">
-                                    <span className="flex items-center gap-1.5">
-                                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 flex-shrink-0 animate-pulse" />
-                                      <span className="font-semibold text-slate-800 dark:text-slate-200 truncate max-w-[180px]">{customerNameMap[session.user] || session.user}</span>
-                                    </span>
-                                    {customerNameMap[session.user] && (
-                                      <span className="text-[10px] font-mono text-slate-400 dark:text-slate-500 pl-3">{session.user}</span>
-                                    )}
-                                  </span>
-                                </td>
-                                <td className="py-2.5 px-2 font-mono text-slate-500 hidden sm:table-cell">{session.address}</td>
-                                <td className="py-2.5 px-2 text-slate-500 hidden md:table-cell">{session.uptime}</td>
-                                <td className="py-2.5 px-2">
-                                  <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-                                    {formatBytes(session.bytesIn)}
-                                  </span>
-                                </td>
-                                <td className="py-2.5 px-2">
-                                  <span className="font-semibold text-orange-500 dark:text-orange-400">
-                                    {formatBytes(session.bytesOut)}
-                                  </span>
-                                </td>
-                                <td className="py-2.5 px-2 hidden lg:table-cell min-w-[120px]">
-                                  <div className="relative h-3 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                                    <div
-                                      className="absolute inset-y-0 left-0 rounded-full bg-emerald-400"
-                                      style={{ width: `${rxPct}%`, transition: "width 0.5s ease" }}
-                                    />
-                                    <div
-                                      className="absolute inset-y-0 rounded-full bg-orange-400"
-                                      style={{ left: `${rxPct}%`, width: `${100 - rxPct}%`, transition: "width 0.5s ease" }}
-                                    />
-                                  </div>
-                                  <div className="text-[9px] text-slate-400 mt-0.5 text-center">{formatBytes(total)} total</div>
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-                    <div className="flex items-center gap-4 mt-3 px-1">
-                      <span className="flex items-center gap-1.5 text-[11px] text-slate-500">
-                        <span className="h-2.5 w-5 rounded-full bg-emerald-400 inline-block" />
-                        ↓ Download (RX)
-                      </span>
-                      <span className="flex items-center gap-1.5 text-[11px] text-slate-500">
-                        <span className="h-2.5 w-5 rounded-full bg-orange-400 inline-block" />
-                        ↑ Upload (TX)
-                      </span>
-                      <span className="ml-auto text-[10px] text-slate-400">Sorted by total usage · refreshes every 3s</span>
-                    </div>
-                  </CardContent>
-                </Card>
-              );
-            })()}
-          </section>
-
-          {/* ── Billing Charts Section ───────────────────────────────── */}
-          <section className="grid gap-4">
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-balance">Monthly Revenue</CardTitle>
-                <CardDescription className="text-pretty">Collections compared with monthly targets.</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <div className="grid gap-3 sm:grid-cols-3 mb-4">
-                  {[
-                    { label: "This Month", value: formatCurrency(data.stats.monthlyRevenue), tone: "text-blue-600" },
-                    { label: "Six-Month Collections", value: formatCurrency(data.revenueData.reduce((sum, item) => sum + item.revenue, 0)), tone: "text-emerald-600" },
-                    { label: "Six-Month Target", value: formatCurrency(data.revenueData.reduce((sum, item) => sum + item.target, 0)), tone: "text-violet-600" },
-                  ].map((item) => (
-                    <div key={item.label} className="rounded-xl border border-slate-100 dark:border-slate-800 px-4 py-3">
-                      <p className="text-xs font-medium text-slate-500 dark:text-slate-400">{item.label}</p>
-                      <p className={cn("mt-1 text-lg font-bold tabular-nums", item.tone)}>{item.value}</p>
-                    </div>
-                  ))}
+      {/* ── Row 3: Usage + PPPoE + Billing Workflow ───────────────────── */}
+      <section className="grid gap-4 xl:grid-cols-12">
+        <Card className="flex flex-col xl:col-span-5">
+          <PanelHeader
+            icon={Wifi}
+            title="Internet Usage Overview"
+            action={
+              <select
+                value={range}
+                onChange={(event) => setRange(event.target.value as NocRange)}
+                className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-600 outline-none focus:border-blue-400"
+              >
+                {USAGE_RANGE_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            }
+          />
+          <div className="flex flex-wrap items-center gap-4 px-5 pt-2 text-[11px] text-slate-500">
+            <span className="flex items-center gap-1.5">
+              <span className="h-2 w-2 rounded-full bg-blue-600" /> Download
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="h-2 w-2 rounded-full bg-violet-500" /> Upload
+            </span>
+            <span className="ml-auto text-[10px] text-slate-400">
+              {data.usage.historical ? "Historical samples" : "Live sample only"}
+            </span>
+          </div>
+          <div className="flex-1 px-3 pb-2 pt-2">
+            <div className="h-[190px]">
+              {usageSeries.length > 0 ? (
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={usageSeries} margin={{ top: 6, right: 12, left: -12, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                    <XAxis
+                      dataKey="label"
+                      tick={{ fontSize: 10, fill: "#94a3b8" }}
+                      axisLine={false}
+                      tickLine={false}
+                      minTickGap={24}
+                    />
+                    <YAxis
+                      tick={{ fontSize: 10, fill: "#94a3b8" }}
+                      axisLine={false}
+                      tickLine={false}
+                      tickFormatter={(value) => `${value}M`}
+                    />
+                    <Tooltip
+                      contentStyle={tooltipStyle}
+                      formatter={(value: any, name: any) => [
+                        `${Number(value).toFixed(2)} Mbps`,
+                        name === "rxMbps" ? "Download" : "Upload",
+                      ]}
+                    />
+                    <Bar dataKey="rxMbps" fill="#3b82f6" radius={[3, 3, 0, 0]} maxBarSize={10} />
+                    <Bar dataKey="txMbps" fill="#8b5cf6" radius={[3, 3, 0, 0]} maxBarSize={10} />
+                  </BarChart>
+                </ResponsiveContainer>
+              ) : (
+                <div className="flex h-full items-center justify-center text-xs text-slate-400">
+                  No bandwidth samples yet.
                 </div>
-                <div className="h-80">
-                  <Line data={revenueChartData} options={revenueOptions} />
-                </div>
-              </CardContent>
-            </Card>
-          </section>
+              )}
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-x-4 gap-y-1 border-t border-slate-100 px-5 py-2.5 text-[10px] text-slate-500">
+            <span>Total download: <strong className="text-slate-700">{formatBytes(data.usage.totalDownloadBytes)}</strong></span>
+            <span>Total upload: <strong className="text-slate-700">{formatBytes(data.usage.totalUploadBytes)}</strong></span>
+            <span>Peak: <strong className="text-slate-700">{data.usage.peakRxMbps !== null ? `${data.usage.peakRxMbps} Mbps` : "—"}</strong></span>
+            <span>Avg: <strong className="text-slate-700">{data.usage.avgRxMbps !== null ? `${data.usage.avgRxMbps} Mbps` : "—"}</strong></span>
+          </div>
+        </Card>
 
-          <section className="grid gap-4 xl:grid-cols-3">
-            <Card className="xl:col-span-2">
-              <CardHeader>
-                <CardTitle className="text-balance">Customer Growth</CardTitle>
-                <CardDescription className="text-pretty">Accumulated subscriber count across the last six months.</CardDescription>
-              </CardHeader>
-              <CardContent className="h-72">
-                <Line data={growthChartData} options={growthOptions} />
-              </CardContent>
-            </Card>
-
-            {/* Deadline Reminders — Customers due within 3 days */}
-            <Card>
-              <CardHeader>
-                <div className="flex items-center justify-between">
-                  <div>
-                    <CardTitle className="flex items-center gap-2">
-                      <CalendarClock className="h-4 w-4 text-amber-500" />
-                      Deadline Reminders
-                    </CardTitle>
-                    <CardDescription>Customers due within 3 days — send reminders now.</CardDescription>
-                  </div>
-                  {data.deadlineCustomers && data.deadlineCustomers.length > 0 && (
-                    <Badge variant="danger" className="gap-1 flex items-center">
-                      <Bell className="h-3 w-3" /> {data.deadlineCustomers.length}
-                    </Badge>
-                  )}
-                </div>
-              </CardHeader>
-              <CardContent className="space-y-2">
-                {!data.deadlineCustomers || data.deadlineCustomers.length === 0 ? (
-                  <div className="flex flex-col items-center gap-1 py-8 text-center">
-                    <CalendarClock className="size-6 text-slate-300 dark:text-slate-600" />
-                    <p className="text-sm font-medium text-slate-600 dark:text-slate-300">No customers due within 3 days</p>
-                    <p className="text-xs text-slate-400">You are all caught up.</p>
-                  </div>
-                ) : (
-                  <div className="space-y-2 max-h-[320px] overflow-y-auto pr-1">
-                    {data.deadlineCustomers.map((cust) => (
-                      <div
-                        key={cust.id}
-                        className="flex items-center justify-between gap-3 rounded-2xl border border-amber-100 dark:border-amber-500/20 bg-amber-50/50 dark:bg-amber-500/5 p-3 transition-all hover:shadow-sm"
+        <Card className="flex flex-col xl:col-span-3">
+          <PanelHeader
+            icon={UserCheck}
+            title="PPPoE Authentication"
+            action={
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" /> Live
+              </span>
+            }
+          />
+          <div className="flex flex-1 flex-col px-5 py-3">
+            <div className="flex items-center gap-4">
+              <div className="relative h-[130px] w-[130px] shrink-0">
+                {donutData.length > 0 ? (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Pie
+                        data={donutData}
+                        dataKey="value"
+                        nameKey="name"
+                        innerRadius={44}
+                        outerRadius={62}
+                        paddingAngle={2}
+                        stroke="none"
                       >
-                        <div className="flex-1 min-w-0">
-                          <p className="text-sm font-bold text-slate-900 dark:text-white truncate">{cust.full_name}</p>
-                          <p className="text-[11px] text-slate-500 dark:text-slate-400 font-mono">{cust.account_number}</p>
-                          <p className={`text-[11px] font-semibold mt-0.5 ${
-                            cust.days_left <= 0
-                              ? "text-rose-600 dark:text-rose-400"
-                              : cust.days_left <= 1
-                              ? "text-amber-600 dark:text-amber-400"
-                              : "text-blue-600 dark:text-blue-400"
-                          }`}>
-                            {cust.days_left <= 0
-                              ? "⚠️ Due today!"
-                              : cust.days_left === 1
-                              ? "⏰ Due tomorrow"
-                              : `📅 ${cust.days_left} days left`}
-                          </p>
-                        </div>
-                        <button
-                          disabled={sendingReminder[cust.id]}
-                          onClick={() => handleSendReminder(cust.id, cust.full_name)}
-                          className={`flex items-center gap-1 rounded-xl px-3 py-2 text-[10px] font-bold uppercase tracking-wider transition-all duration-200 flex-shrink-0 ${
-                            sendingReminder[cust.id]
-                              ? "bg-slate-100 text-slate-400 dark:bg-slate-800 dark:text-slate-500 cursor-wait"
-                              : "bg-amber-100 text-amber-700 hover:bg-amber-200 dark:bg-amber-500/20 dark:text-amber-300 dark:hover:bg-amber-500/30 cursor-pointer shadow-sm"
-                          }`}
-                          title="Send billing reminder via email & SMS"
-                        >
-                          {sendingReminder[cust.id] ? (
-                            <><RefreshCw className="h-3 w-3 animate-spin" /> Sending...</>
-                          ) : (
-                            <><Send className="h-3 w-3" /> Remind</>
-                          )}
-                        </button>
-                      </div>
-                    ))}
-                  </div>
+                        {donutData.map((entry) => (
+                          <Cell key={entry.name} fill={entry.color} />
+                        ))}
+                      </Pie>
+                      <Tooltip contentStyle={tooltipStyle} />
+                    </PieChart>
+                  </ResponsiveContainer>
+                ) : (
+                  <div className="flex h-full items-center justify-center text-xs text-slate-400">No data</div>
                 )}
-              </CardContent>
-            </Card>
-          </section>
+                <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+                  <span className="text-lg font-bold tabular-nums text-slate-900">
+                    {pppoeSuccess !== null ? `${pppoeSuccess}%` : "—"}
+                  </span>
+                  <span className="text-[9px] font-medium uppercase tracking-wide text-slate-400">Success Rate</span>
+                </div>
+              </div>
+              <div className="min-w-0 flex-1 space-y-2 text-[11px]">
+                <div className="flex items-center justify-between">
+                  <span className="flex items-center gap-1.5 text-slate-600">
+                    <span className="h-2 w-2 rounded-full bg-emerald-500" /> Successful
+                  </span>
+                  <strong className="tabular-nums text-slate-800">{data.pppoe.active.toLocaleString("en-PH")}</strong>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="flex items-center gap-1.5 text-slate-600">
+                    <span className="h-2 w-2 rounded-full bg-rose-500" /> Failed
+                  </span>
+                  <strong className="tabular-nums text-slate-800">{data.pppoe.failedAttempts.toLocaleString("en-PH")}</strong>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="flex items-center gap-1.5 text-slate-600">
+                    <span className="h-2 w-2 rounded-full bg-slate-300" /> Disconnected
+                  </span>
+                  <strong className="tabular-nums text-slate-800">{data.pppoe.disconnected.toLocaleString("en-PH")}</strong>
+                </div>
+              </div>
+            </div>
+            <div className="mt-auto flex items-center justify-between border-t border-slate-100 pt-3 text-[10px] text-slate-500">
+              <span>Router: {data.mikrotik.name}</span>
+              <Link href="/admin/pppoe" className="text-[11px] font-semibold text-blue-600 hover:underline">
+                View PPPoE Sessions →
+              </Link>
+            </div>
+          </div>
+        </Card>
 
-          {/* Account Health Overview */}
-          <section>
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-balance">Account Health Overview</CardTitle>
-                <CardDescription className="text-pretty">Customer activity and payment workload at a glance.</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <div className="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(220px,1fr)]">
-                  <div className="h-72">
-                    <Line data={accountHealthChartData} options={healthOptions} />
+        <Card className="flex flex-col xl:col-span-4">
+          <PanelHeader
+            icon={FileText}
+            title="Billing Workflow"
+            action={
+              <Link href="/admin/billing" className="text-[11px] font-semibold text-blue-600 hover:underline">
+                View All →
+              </Link>
+            }
+          />
+          <div className="flex-1 space-y-1 px-5 py-3">
+            {data.billingWorkflow.map((step) => {
+              const style = workflowStyles[step.status];
+              const Icon = style.icon;
+              return (
+                <div key={step.key} className="flex items-center gap-2.5 py-1">
+                  <span className={cn("flex h-5 w-5 shrink-0 items-center justify-center rounded-full", style.iconClass)}>
+                    <Icon className={cn("h-3 w-3", step.status === "processing" && "animate-spin")} />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[12px] font-semibold text-slate-800">{step.label}</p>
+                    <p className="truncate text-[10px] text-slate-500">{step.detail}</p>
                   </div>
-                  <div className="grid content-start grid-cols-2 gap-3">
-                    {accountHealthData.map((item) => (
-                      <div key={item.name} className="rounded-xl border border-slate-100 px-4 py-3 dark:border-slate-800">
-                        <div className="flex items-center gap-2">
-                          <span className="size-2.5 rounded-full" style={{ backgroundColor: item.color }} />
-                          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">{item.name}</p>
-                        </div>
-                        <p className="mt-2 text-2xl font-bold tabular-nums text-slate-900 dark:text-white">
-                          {item.value.toLocaleString("en-PH")}
-                        </p>
-                      </div>
-                    ))}
+                  <span className={cn("shrink-0 text-[11px] font-semibold capitalize", style.text)}>
+                    {step.status}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </Card>
+      </section>
+
+      {/* ── Row 4: Payment Tracking + Plans + Recent Alerts ───────────── */}
+      <section className="grid gap-4 xl:grid-cols-12">
+        <Card className="xl:col-span-4">
+          <PanelHeader
+            icon={CreditCard}
+            iconClass="text-emerald-600"
+            title="Subscription & Payment Tracking"
+            action={
+              <Link href="/admin/payments" className="text-[11px] font-semibold text-blue-600 hover:underline">
+                View Details →
+              </Link>
+            }
+          />
+          <div className="grid grid-cols-2 gap-2 px-5 py-3 sm:grid-cols-4">
+            {[
+              {
+                label: "Paid",
+                value: data.paymentTracking.paidSubscriptions,
+                pct: paymentPct(data.paymentTracking.paidSubscriptions),
+                icon: CheckCircle2,
+                iconBg: "bg-emerald-100 text-emerald-600",
+                valueClass: "text-slate-900",
+                pctClass: "text-emerald-600",
+              },
+              {
+                label: "Pending",
+                value: data.paymentTracking.pendingPayments,
+                pct: paymentPct(data.paymentTracking.pendingPayments),
+                icon: Clock,
+                iconBg: "bg-amber-100 text-amber-600",
+                valueClass: "text-slate-900",
+                pctClass: "text-amber-600",
+              },
+              {
+                label: "Overdue",
+                value: data.paymentTracking.overdueAccounts,
+                pct: paymentPct(data.paymentTracking.overdueAccounts),
+                icon: AlertCircle,
+                iconBg: "bg-rose-100 text-rose-600",
+                valueClass: "text-slate-900",
+                pctClass: "text-rose-600",
+              },
+              {
+                label: "Failed",
+                value: data.paymentTracking.failedTransactions,
+                pct: paymentPct(data.paymentTracking.failedTransactions),
+                icon: AlertTriangle,
+                iconBg: "bg-slate-100 text-slate-600",
+                valueClass: "text-slate-900",
+                pctClass: "text-slate-500",
+              },
+            ].map((tile) => {
+              const Icon = tile.icon;
+              return (
+                <div key={tile.label} className="rounded-xl border border-slate-100 bg-slate-50/60 p-2.5">
+                  <div className="flex items-center gap-1.5">
+                    <span className={cn("flex h-5 w-5 items-center justify-center rounded-full", tile.iconBg)}>
+                      <Icon className="h-3 w-3" />
+                    </span>
+                    <span className="text-[10px] font-medium text-slate-500">{tile.label}</span>
+                  </div>
+                  <p className={cn("mt-1.5 text-lg font-bold tabular-nums leading-none", tile.valueClass)}>
+                    {tile.value.toLocaleString("en-PH")}
+                  </p>
+                  <p className={cn("mt-1 text-[10px] font-semibold", tile.pctClass)}>{tile.pct}</p>
+                </div>
+              );
+            })}
+          </div>
+          <div className="px-5 pb-3">
+            <div className="flex items-center justify-between rounded-xl border border-slate-100 bg-slate-50/60 px-3 py-2 text-[11px]">
+              <span className="text-slate-500">Monthly collection rate</span>
+              <strong className="text-slate-800">
+                {data.paymentTracking.collectionRate !== null ? `${data.paymentTracking.collectionRate}%` : "—"}
+              </strong>
+            </div>
+            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-200">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-blue-500 to-violet-500"
+                style={{ width: `${Math.min(100, Math.max(0, data.paymentTracking.collectionRate ?? 0))}%` }}
+              />
+            </div>
+          </div>
+        </Card>
+
+        <Card className="xl:col-span-4">
+          <PanelHeader
+            icon={TrendingUp}
+            iconClass="text-violet-600"
+            title="Top Plans by Revenue"
+            action={
+              <span className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[10px] font-medium text-slate-500">
+                All Time
+              </span>
+            }
+          />
+          <div className="space-y-3 px-5 py-4">
+            {data.plans.length === 0 ? (
+              <div className="py-8 text-center text-xs text-slate-400">No subscription plans found.</div>
+            ) : (
+              data.plans.slice(0, 5).map((plan, index) => (
+                <div key={`${plan.planName}-${index}`}>
+                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <span className="truncate font-medium text-slate-700">
+                      {plan.planName}
+                      <span className="ml-1 text-slate-400">({plan.subscribers})</span>
+                    </span>
+                    <span className="shrink-0 font-semibold tabular-nums text-slate-700">
+                      {formatCurrency(plan.revenue)}
+                    </span>
+                  </div>
+                  <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-slate-100">
+                    <div
+                      className={cn("h-full rounded-full", planColors[index % planColors.length])}
+                      style={{ width: `${Math.max(4, Math.round((plan.revenue / planMaxRevenue) * 100))}%` }}
+                    />
                   </div>
                 </div>
-              </CardContent>
-            </Card>
-          </section>
-        </>
-      )}
+              ))
+            )}
+          </div>
+        </Card>
+
+        <Card className="flex flex-col xl:col-span-4">
+          <PanelHeader
+            icon={AlertTriangle}
+            iconClass="text-rose-500"
+            title="Recent Alerts"
+            action={
+              <div className="flex items-center gap-2">
+                <select
+                  value={alertFilter}
+                  onChange={(event) => setAlertFilter(event.target.value as "all" | AlertSeverity)}
+                  className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[10px] font-medium text-slate-600 outline-none focus:border-blue-400"
+                >
+                  <option value="all">All</option>
+                  <option value="critical">Critical</option>
+                  <option value="warning">Warning</option>
+                  <option value="info">Info</option>
+                  <option value="resolved">Resolved</option>
+                </select>
+                <Link href="/admin/network" className="text-[11px] font-semibold text-blue-600 hover:underline">
+                  View All →
+                </Link>
+              </div>
+            }
+          />
+          <div className="max-h-[230px] flex-1 space-y-0.5 overflow-y-auto px-4 py-2">
+            {filteredAlerts.length === 0 ? (
+              <div className="py-8 text-center text-xs text-slate-400">No alerts for this filter.</div>
+            ) : (
+              filteredAlerts.slice(0, 8).map((alert) => {
+                const style = severityStyles[alert.severity];
+                return (
+                  <div
+                    key={alert.id}
+                    className="flex items-start gap-2.5 rounded-xl px-1.5 py-2 transition hover:bg-slate-50"
+                  >
+                    <span className={cn("mt-1 h-2 w-2 shrink-0 rounded-full", style.dot)} />
+                    <div className="min-w-0 flex-1">
+                      <p className={cn("text-[10px] font-bold", style.text)}>{style.label}</p>
+                      <p className="truncate text-[11px] font-medium text-slate-700">{alert.description}</p>
+                      <p className="truncate text-[10px] text-slate-400">{alert.target}</p>
+                    </div>
+                    <div className="flex shrink-0 flex-col items-end gap-1">
+                      <span className="text-[10px] text-slate-400">{formatAgo(alert.timestamp)}</span>
+                      {alert.source === "database" && alert.status === "open" ? (
+                        <button
+                          onClick={() => void acknowledgeAlert(alert.id)}
+                          disabled={acknowledging === alert.id}
+                          className="rounded-md border border-slate-200 px-1.5 py-0.5 text-[9px] font-semibold text-slate-500 hover:bg-slate-100 disabled:opacity-50"
+                        >
+                          {acknowledging === alert.id ? "..." : "Ack"}
+                        </button>
+                      ) : null}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </Card>
+      </section>
+
+      {/* ── Bottom: Network Health Overview strip ─────────────────────── */}
+      <section className="rounded-2xl border border-slate-200/80 bg-white px-5 py-4 shadow-sm">
+        <div className="flex items-center gap-4 overflow-x-auto">
+          <p className="shrink-0 text-xs font-bold text-slate-900">Network Health Overview:</p>
+          <div className="flex flex-1 items-stretch gap-0 divide-x divide-slate-100">
+            {data.health.map((item) => {
+              const Icon = healthIcons[item.key] ?? Activity;
+              const style = healthStyles[item.status];
+              const label =
+                item.status === "healthy"
+                  ? item.key === "backup"
+                    ? "Success"
+                    : item.key === "security"
+                      ? "Secure"
+                      : "Healthy"
+                  : item.status === "neutral"
+                    ? "Not set"
+                    : item.status === "warning"
+                      ? "Warning"
+                      : "Critical";
+              return (
+                <div key={item.key} className="flex min-w-[150px] flex-1 items-center gap-2.5 px-3 first:pl-0 last:pr-0">
+                  <span className={cn("flex h-7 w-7 shrink-0 items-center justify-center rounded-full", style.bg)}>
+                    <Icon className="h-3.5 w-3.5" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="truncate text-[10px] font-medium text-slate-500">{item.label}</p>
+                    <p className={cn("truncate text-[11px] font-bold", style.color)}>{label}</p>
+                    <p className="truncate text-[9px] text-slate-400" title={item.detail}>
+                      {item.detail}
+                    </p>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* ── Router Details Modal ──────────────────────────────────────── */}
+      {modal === "router" ? (
+        <Modal title="MikroTik Router Details" onClose={() => setModal(null)}>
+          <div className="grid gap-2 sm:grid-cols-3">
+            <InfoTile label="Router name" value={data.mikrotik.name} />
+            <InfoTile label="IP address" value={data.mikrotik.ip ?? "—"} />
+            <InfoTile label="RouterOS version" value={data.mikrotik.version} />
+            <InfoTile label="Board" value={data.mikrotik.boardName} />
+            <InfoTile label="Uptime" value={data.mikrotik.uptime} />
+            <InfoTile label="WAN status" value={data.mikrotik.wanStatus.toUpperCase()} />
+            <InfoTile label="CPU" value={data.mikrotik.cpuLoad !== null ? `${data.mikrotik.cpuLoad}%` : "—"} />
+            <InfoTile
+              label="RAM"
+              value={
+                data.mikrotik.memoryUsedPct !== null
+                  ? `${data.mikrotik.memoryUsedPct}% (${data.mikrotik.usedMemoryMb}/${data.mikrotik.totalMemoryMb} MB)`
+                  : "—"
+              }
+            />
+            <InfoTile
+              label="Traffic"
+              value={
+                data.mikrotik.rxMbps !== null
+                  ? `↓ ${data.mikrotik.rxMbps} Mbps · ↑ ${data.mikrotik.txMbps ?? 0} Mbps`
+                  : "No sample"
+              }
+            />
+          </div>
+          {data.mikrotik.wanInterfaces.length > 0 ? (
+            <div className="mt-4">
+              <p className="mb-1.5 text-xs font-semibold text-slate-700">WAN interfaces</p>
+              <div className="overflow-x-auto rounded-xl border border-slate-200">
+                <table className="w-full text-left text-[11px]">
+                  <thead className="bg-slate-50 text-[10px] uppercase text-slate-400">
+                    <tr>
+                      <th className="px-3 py-2 font-medium">Interface</th>
+                      <th className="px-3 py-2 font-medium">Status</th>
+                      <th className="px-3 py-2 font-medium">Download</th>
+                      <th className="px-3 py-2 font-medium">Upload</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {data.mikrotik.wanInterfaces.map((iface) => (
+                      <tr key={iface.name}>
+                        <td className="px-3 py-2 font-medium text-slate-800">{iface.name}</td>
+                        <td className="px-3 py-2">
+                          <span
+                            className={cn(
+                              "rounded-full px-2 py-0.5 text-[10px] font-semibold",
+                              iface.running ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700",
+                            )}
+                          >
+                            {iface.running ? "Up" : "Down"}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2 text-slate-600">{iface.rxMbps !== null ? `${iface.rxMbps} Mbps` : "—"}</td>
+                        <td className="px-3 py-2 text-slate-600">{iface.txMbps !== null ? `${iface.txMbps} Mbps` : "—"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ) : null}
+          <div className="mt-4">
+            <p className="mb-1.5 text-xs font-semibold text-slate-700">
+              Active PPPoE sessions ({data.pppoe.sessions.length})
+            </p>
+            <div className="max-h-64 overflow-auto rounded-xl border border-slate-200">
+              <table className="w-full text-left text-[11px]">
+                <thead className="sticky top-0 bg-slate-50 text-[10px] uppercase text-slate-400">
+                  <tr>
+                    <th className="px-3 py-2 font-medium">Username</th>
+                    <th className="px-3 py-2 font-medium">IP address</th>
+                    <th className="px-3 py-2 font-medium">Uptime</th>
+                    <th className="px-3 py-2 font-medium">Router</th>
+                    <th className="px-3 py-2 font-medium">Traffic</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {data.pppoe.sessions.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="px-3 py-6 text-center text-slate-400">
+                        No active PPPoE sessions.
+                      </td>
+                    </tr>
+                  ) : (
+                    data.pppoe.sessions.map((session) => (
+                      <tr key={session.username}>
+                        <td className="px-3 py-2 font-medium text-slate-800">{session.username}</td>
+                        <td className="px-3 py-2 font-mono text-slate-500">{session.address}</td>
+                        <td className="px-3 py-2 text-slate-500">{session.uptime}</td>
+                        <td className="px-3 py-2 text-slate-500">{session.router}</td>
+                        <td className="px-3 py-2 text-slate-500">
+                          ↓ {formatBytes(session.bytesIn)} · ↑ {formatBytes(session.bytesOut)}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </Modal>
+      ) : null}
+
+      {/* ── OLT Details Modal ─────────────────────────────────────────── */}
+      {modal === "olt" ? (
+        <Modal title="VSOL OLT Details" onClose={() => setModal(null)}>
+          <div className="grid gap-2 sm:grid-cols-3">
+            <InfoTile label="OLT device" value={data.olt.name} />
+            <InfoTile label="Management IP" value={data.olt.ip ?? "—"} />
+            <InfoTile
+              label="Connection"
+              value={data.olt.status === "online" ? `Online (${data.olt.source ?? "SNMP"})` : data.olt.status}
+            />
+            <InfoTile label="Total ONUs" value={data.olt.totalOnus !== null ? String(data.olt.totalOnus) : "—"} />
+            <InfoTile label="Online ONUs" value={data.olt.onlineOnus !== null ? String(data.olt.onlineOnus) : "—"} />
+            <InfoTile label="Offline ONUs" value={data.olt.offlineOnus !== null ? String(data.olt.offlineOnus) : "—"} />
+            <InfoTile label="LOS ONUs" value={data.olt.losOnus !== null ? String(data.olt.losOnus) : "—"} />
+            <InfoTile label="Low signal ONUs" value={data.olt.lowSignalOnus !== null ? String(data.olt.lowSignalOnus) : "—"} />
+            <InfoTile label="Average Rx" value={data.olt.averageRxDbm !== null ? `${data.olt.averageRxDbm} dBm` : "—"} />
+          </div>
+          {data.olt.error ? (
+            <p className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+              {data.olt.error}
+            </p>
+          ) : null}
+          {data.olt.status !== "online" && data.olt.lastReading ? (
+            <p className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+              Showing last saved reading from {formatDateTime(data.olt.lastReading.capturedAt)}:{" "}
+              {data.olt.lastReading.totalOnus} ONUs
+              {data.olt.lastReading.averageRxDbm !== null
+                ? `, average Rx ${data.olt.lastReading.averageRxDbm} dBm`
+                : ""}
+              .
+            </p>
+          ) : null}
+          <div className="mt-4">
+            <p className="mb-1.5 text-xs font-semibold text-slate-700">PON ports</p>
+            <div className="overflow-x-auto rounded-xl border border-slate-200">
+              <table className="w-full text-left text-[11px]">
+                <thead className="bg-slate-50 text-[10px] uppercase text-slate-400">
+                  <tr>
+                    <th className="px-3 py-2 font-medium">PON</th>
+                    <th className="px-3 py-2 font-medium">Total</th>
+                    <th className="px-3 py-2 font-medium">Online</th>
+                    <th className="px-3 py-2 font-medium">Offline</th>
+                    <th className="px-3 py-2 font-medium">LOS</th>
+                    <th className="px-3 py-2 font-medium">Avg Rx</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {data.olt.ponPorts.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="px-3 py-6 text-center text-slate-400">
+                        No live PON port data.
+                      </td>
+                    </tr>
+                  ) : (
+                    data.olt.ponPorts.map((port) => (
+                      <tr key={port.pon}>
+                        <td className="px-3 py-2 font-medium text-slate-800">PON {port.pon}</td>
+                        <td className="px-3 py-2 text-slate-600">{port.total}</td>
+                        <td className="px-3 py-2 text-emerald-700">{port.online}</td>
+                        <td className="px-3 py-2 text-amber-700">{port.offline}</td>
+                        <td className="px-3 py-2 text-rose-700">{port.los}</td>
+                        <td className="px-3 py-2 text-slate-600">
+                          {port.avgRxDbm !== null ? `${port.avgRxDbm} dBm` : "—"}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </Modal>
+      ) : null}
+
+      {/* ── ONU List Modal ────────────────────────────────────────────── */}
+      {modal === "onus" ? (
+        <Modal title="ONU Devices" onClose={() => setModal(null)}>
+          <div className="relative mb-3">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              value={onuSearch}
+              onChange={(event) => setOnuSearch(event.target.value)}
+              placeholder="Search serial, PON, or ONU ID..."
+              className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm outline-none focus:border-blue-400"
+            />
+          </div>
+          <div className="max-h-[55vh] overflow-auto rounded-xl border border-slate-200">
+            <table className="w-full text-left text-[11px]">
+              <thead className="sticky top-0 bg-slate-50 text-[10px] uppercase text-slate-400">
+                <tr>
+                  <th className="px-3 py-2 font-medium">Serial</th>
+                  <th className="px-3 py-2 font-medium">PON</th>
+                  <th className="px-3 py-2 font-medium">ONU ID</th>
+                  <th className="px-3 py-2 font-medium">Rx power</th>
+                  <th className="px-3 py-2 font-medium">Tx power</th>
+                  <th className="px-3 py-2 font-medium">Signal</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredOnus.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="px-3 py-8 text-center text-slate-400">
+                      {data.olt.onus.length === 0
+                        ? "No live ONU data. OLT may be offline or not configured."
+                        : "No ONUs match the search."}
+                    </td>
+                  </tr>
+                ) : (
+                  filteredOnus.map((onu, index) => (
+                    <tr key={`${onu.serial ?? "onu"}-${onu.pon ?? ""}-${onu.onuId ?? ""}-${index}`}>
+                      <td className="px-3 py-2 font-mono text-slate-700">{onu.serial ?? "—"}</td>
+                      <td className="px-3 py-2 text-slate-600">{onu.pon ?? "—"}</td>
+                      <td className="px-3 py-2 text-slate-600">{onu.onuId ?? "—"}</td>
+                      <td className="px-3 py-2 text-slate-600">
+                        {onu.rxPowerDbm !== null ? `${onu.rxPowerDbm.toFixed(2)} dBm` : "—"}
+                      </td>
+                      <td className="px-3 py-2 text-slate-600">
+                        {onu.txPowerDbm !== null ? `${onu.txPowerDbm.toFixed(2)} dBm` : "—"}
+                      </td>
+                      <td className="px-3 py-2">
+                        <span
+                          className={cn(
+                            "rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase",
+                            onu.signal === "ok"
+                              ? "bg-emerald-50 text-emerald-700"
+                              : onu.signal === "low"
+                                ? "bg-amber-50 text-amber-700"
+                                : onu.signal === "los"
+                                  ? "bg-rose-50 text-rose-700"
+                                  : "bg-slate-100 text-slate-500",
+                          )}
+                        >
+                          {onu.signal === "ok" ? "Good" : onu.signal === "unknown" ? "No reading" : onu.signal}
+                        </span>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </Modal>
+      ) : null}
     </>
+  );
+}
+
+function InfoTile({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2">
+      <p className="text-[10px] font-medium uppercase tracking-wide text-slate-400">{label}</p>
+      <p className="mt-0.5 break-words text-xs font-semibold text-slate-800">{value}</p>
+    </div>
+  );
+}
+
+function Modal({
+  title,
+  onClose,
+  children,
+}: {
+  title: string;
+  onClose: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm"
+      role="dialog"
+      aria-modal="true"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <div className="max-h-[88vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl">
+        <div className="mb-4 flex items-center justify-between">
+          <h2 className="text-base font-bold text-slate-900">{title}</h2>
+          <button
+            onClick={onClose}
+            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            aria-label="Close"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+        {children}
+      </div>
+    </div>
   );
 }

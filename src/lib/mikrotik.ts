@@ -49,6 +49,12 @@ export type RouterIdentity = {
   name?: string;
 };
 
+export type RouterLogEntry = {
+  time?: string;
+  topics?: string;
+  message?: string;
+};
+
 export class MikrotikError extends Error {
   constructor(
     message: string,
@@ -408,6 +414,15 @@ export async function getRouterIdentity() {
   return withMikrotik(async (connection) => {
     const [identity] = (await connection.write("/system/identity/print")) as RouterIdentity[];
     return identity ?? {};
+  });
+}
+
+export async function getRouterLogs(limit = 120) {
+  return withMikrotik(async (connection) => {
+    const logs = (await connection.write("/log/print", [
+      "=.proplist=time,topics,message",
+    ])) as RouterLogEntry[];
+    return (logs ?? []).slice(-limit).reverse();
   });
 }
 
