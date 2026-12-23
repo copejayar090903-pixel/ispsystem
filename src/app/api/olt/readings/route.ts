@@ -20,10 +20,11 @@ export const maxDuration = 60;
 
 export async function GET() {
   try {
-    const snapshot = getVsolOltBridgeConfig()
+    const viaBridge = Boolean(getVsolOltBridgeConfig());
+    const snapshot = viaBridge
       ? await readVsolOltBridgeSnapshot()
       : await readVsolOltSnapshot(getVsolOltConfig());
-    return await createReadingsResponse(snapshot);
+    return await createReadingsResponse(snapshot, viaBridge ? "bridge" : "snmp");
   } catch (error) {
     const message = error instanceof Error ? error.message : "Failed to read VSOL OLT.";
     return NextResponse.json({ error: message }, { status: 500 });
@@ -47,7 +48,7 @@ export async function POST(request: Request) {
   }
 
   try {
-    return await createReadingsResponse(snapshot);
+    return await createReadingsResponse(snapshot, "local");
   } catch (error) {
     const message = error instanceof Error ? error.message : "Failed to read VSOL OLT.";
     return NextResponse.json({ error: message }, { status: 500 });
@@ -56,6 +57,7 @@ export async function POST(request: Request) {
 
 async function createReadingsResponse(
   snapshot: VsolOltSnapshot,
+  source: "local" | "bridge" | "snmp",
 ) {
   const onus = snapshot.onus;
   const macLocations = new Map(snapshot.macLocations);
@@ -174,7 +176,7 @@ async function createReadingsResponse(
   });
 
   return NextResponse.json({
-    olt: { online: true },
+    olt: { online: true, source },
     readAt: snapshot.capturedAt,
     totalCustomers: readings.length,
     mappedCustomers: readings.filter((row) => row.readingStatus !== "mapping_required").length,

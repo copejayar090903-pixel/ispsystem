@@ -27,7 +27,7 @@ type CustomerReading = {
 };
 
 type OltReadingsResponse = {
-  olt: { online: boolean };
+  olt: { online: boolean; source?: "local" | "bridge" | "snmp" };
   readAt: string;
   totalCustomers: number;
   mappedCustomers: number;
@@ -105,8 +105,6 @@ export default function OltPage() {
     setError(null);
     setConnectionStatus("checking");
     setConnectionSource(null);
-    let connectionTestPassed = false;
-    let localConnectorError: string | null = null;
     try {
       try {
         const snapshot = await fetchLocalOltSnapshot();
@@ -125,34 +123,32 @@ export default function OltPage() {
         setConnectionStatus("connected");
         setConnectionSource("local");
         return;
-      } catch (bridgeError) {
+      } catch {
         setLocalSnapshot(null);
-        localConnectorError =
-          bridgeError instanceof Error
-            ? bridgeError.message
-            : "The local OLT connector could not be reached.";
       }
-
-      const testResponse = await fetch("/api/olt/test", { cache: "no-store" });
-      const testPayload = await testResponse.json();
-      if (!testResponse.ok) {
-        setConnectionStatus("failed");
-        throw new Error(
-          `${testPayload.error ?? "Could not connect to the VSOL OLT."} ${localConnectorError ?? ""}`.trim(),
-        );
-      }
-      setConnectionStatus("connected");
-      setConnectionSource(testPayload.source === "bridge" ? "remote" : "server");
-      connectionTestPassed = true;
 
       const response = await fetch("/api/olt/readings", { cache: "no-store" });
       const payload = await response.json();
       if (!response.ok) {
-        throw new Error(payload.error ?? "Failed to read the VSOL OLT.");
+        let message = payload.error ?? "Failed to read the VSOL OLT.";
+        try {
+          const testResponse = await fetch("/api/olt/test", { cache: "no-store" });
+          const testPayload = await testResponse.json();
+          if (!testResponse.ok && testPayload.error) message = testPayload.error;
+        } catch {
+          // keep the readings error
+        }
+        setConnectionStatus("failed");
+        throw new Error(message);
       }
+      setConnectionStatus("connected");
       setData(payload);
+      const source = payload.olt?.source;
+      setConnectionSource(
+        source === "bridge" ? "remote" : source === "snmp" ? "server" : null,
+      );
     } catch (loadError) {
-      if (!connectionTestPassed) setConnectionStatus("failed");
+      setConnectionStatus("failed");
       setError(loadError instanceof Error ? loadError.message : "Failed to read the VSOL OLT.");
     } finally {
       setLoading(false);

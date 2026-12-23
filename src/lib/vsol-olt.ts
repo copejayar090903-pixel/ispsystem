@@ -395,8 +395,8 @@ export async function testVsolOltConnection(config: VsolOltConfig): Promise<void
   const session = snmp.createSession(config.host, config.community, {
     version: config.version,
     port: config.port,
-    timeout: 5000,
-    retries: 0,
+    timeout: 12000,
+    retries: 1,
   });
 
   try {
@@ -547,7 +547,7 @@ export async function readVsolLanMacLocations(
   const session = snmp.createSession(config.host, config.community, {
     version: config.version,
     port: config.port,
-    timeout: 5000,
+    timeout: 12000,
     retries: 1,
   });
 
@@ -567,7 +567,7 @@ export async function readVsolOnus(config: VsolOltConfig): Promise<OltOnu[]> {
   const session = snmp.createSession(config.host, config.community, {
     version: config.version,
     port: config.port,
-    timeout: 5000,
+    timeout: 12000,
     retries: 1,
   });
 
