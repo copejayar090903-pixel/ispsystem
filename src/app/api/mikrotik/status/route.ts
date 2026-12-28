@@ -1,9 +1,12 @@
 import { NextResponse } from "next/server";
+import { requireAdmin } from "@/src/lib/admin-auth";
 import { getActivePPPoESessions, getPPPoEProfiles, getRouterIdentity, getSystemResource, MikrotikError } from "@/src/lib/mikrotik";
 
 export const runtime = "nodejs";
 
-export async function GET() {
+export async function GET(request: Request) {
+  const denied = requireAdmin(request);
+  if (denied) return denied;
   try {
     const [identity, resource, sessions, profiles] = await Promise.all([
       getRouterIdentity(),

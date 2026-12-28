@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { requireAdmin } from "@/src/lib/admin-auth";
 import { createSupabaseServerClient } from "@/src/lib/supabase";
 import { cache } from "@/src/lib/redis";
 import { writeLog } from "@/src/lib/activity-log";
@@ -9,9 +10,11 @@ export const runtime = "nodejs";
 // Returns full customer details: profile, plan, billing history, payment history.
 // Accepts either a UUID (customer.id) or a 9-digit account_number as [id].
 export async function GET(
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
+  const denied = requireAdmin(request);
+  if (denied) return denied;
   try {
     const { id } = await params;
 
@@ -120,9 +123,11 @@ export async function GET(
 // Hard-deletes a customer record by UUID.
 // Note: Cascading deletes for bills/payments should be configured at the DB level.
 export async function DELETE(
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
+  const denied = requireAdmin(request);
+  if (denied) return denied;
   try {
     const { id } = await params;
 

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { requireAdmin } from "@/src/lib/admin-auth";
 import {
   createSupabaseServerClient,
   type CustomerInsert,
@@ -33,6 +34,8 @@ async function generateUniqueAccountNumber(supabase: any): Promise<string> {
 }
 
 export async function POST(request: Request) {
+  const denied = requireAdmin(request);
+  if (denied) return denied;
   try {
     const payload = (await request.json()) as Partial<CustomerInsert> & { id?: string; pppoe_password?: string };
     const oltMappingFields = ["olt_pon", "olt_onu_id", "olt_onu_serial"] as const;
@@ -202,7 +205,9 @@ export async function POST(request: Request) {
   }
 }
 
-export async function GET() {
+export async function GET(request: Request) {
+  const denied = requireAdmin(request);
+  if (denied) return denied;
   try {
     const cacheKey = "customers:list";
     const cachedData = await cache.get<any>(cacheKey);
@@ -253,6 +258,8 @@ export async function GET() {
 }
 
 export async function DELETE(request: Request) {
+  const denied = requireAdmin(request);
+  if (denied) return denied;
   try {
     const { searchParams } = new URL(request.url);
     let id = searchParams.get("id");

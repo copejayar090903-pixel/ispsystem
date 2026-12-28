@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireAdmin } from "@/src/lib/admin-auth";
 import { createSupabaseServerClient } from "@/src/lib/supabase";
 
 export const runtime = "nodejs";
@@ -29,7 +30,9 @@ const DEFAULT_CONFIG: ReminderScheduleConfig = {
  * GET /api/billing/reminders/settings
  * Returns the current reminder schedule configuration.
  */
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const denied = requireAdmin(req);
+  if (denied) return denied;
   try {
     const supabase = createSupabaseServerClient();
     const { data, error } = await supabase
@@ -61,6 +64,8 @@ export async function GET() {
  * Body: Partial<ReminderScheduleConfig>
  */
 export async function PATCH(req: NextRequest) {
+  const denied = requireAdmin(req);
+  if (denied) return denied;
   try {
     const body = await req.json();
     const supabase = createSupabaseServerClient();

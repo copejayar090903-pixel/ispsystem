@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { requireAdmin } from "@/src/lib/admin-auth";
 import { getActivePPPoESessions } from "@/src/lib/mikrotik";
 import { createSupabaseServerClient } from "@/src/lib/supabase";
 import {
@@ -13,7 +14,9 @@ import {
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
-export async function POST() {
+export async function POST(request: Request) {
+  const denied = requireAdmin(request);
+  if (denied) return denied;
   try {
     const supabase = createSupabaseServerClient();
     const { data: customers, error } = await supabase

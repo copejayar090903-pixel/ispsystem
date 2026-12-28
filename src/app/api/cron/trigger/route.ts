@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireAdmin } from "@/src/lib/admin-auth";
 
 export const runtime = "nodejs";
 
@@ -10,6 +11,8 @@ export const runtime = "nodejs";
  * so the secret is never exposed to the browser.
  */
 export async function POST(req: NextRequest) {
+  const denied = requireAdmin(req);
+  if (denied) return denied;
   // Simple admin-only gate — the admin layout already protects these routes,
   // but we also accept an optional x-admin-token header for extra safety.
   // In production, also protect via your admin auth middleware.

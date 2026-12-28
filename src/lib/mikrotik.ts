@@ -452,6 +452,90 @@ export async function getInterfaceStats() {
   });
 }
 
+export type MikrotikSnapshot = {
+  identity: RouterIdentity;
+  resource: SystemResource;
+  sessions: ActivePPPoESession[];
+  interfaces: InterfaceStats[];
+  logs: RouterLogEntry[];
+  errors: {
+    identity: string | null;
+    resource: string | null;
+    sessions: string | null;
+    interfaces: string | null;
+    logs: string | null;
+  };
+};
+
+/**
+ * Read the dashboard data over a single router connection.
+ * Each part fails on its own so one bad command does not drop the rest.
+ */
+export async function getMikrotikSnapshot(logLimit = 120): Promise<MikrotikSnapshot> {
+  return withMikrotik(async (connection) => {
+    const errors: MikrotikSnapshot["errors"] = {
+      identity: null,
+      resource: null,
+      sessions: null,
+      interfaces: null,
+      logs: null,
+    };
+
+    const run = async <T>(key: keyof MikrotikSnapshot["errors"], fn: () => Promise<T>, fallback: T): Promise<T> => {
+      try {
+        return await fn();
+      } catch (error) {
+        errors[key] = error instanceof Error ? error.message : String(error);
+        return fallback;
+      }
+    };
+
+    const identity = await run(
+      "identity",
+      async () =>
+        (((await connection.write("/system/identity/print")) as RouterIdentity[])[0] ?? {}) as RouterIdentity,
+      {} as RouterIdentity,
+    );
+    const resource = await run(
+      "resource",
+      async () =>
+        (((await connection.write("/system/resource/print")) as SystemResource[])[0] ?? {}) as SystemResource,
+      {} as SystemResource,
+    );
+    const sessions = await run(
+      "sessions",
+      async () =>
+        (((await connection.write("/ppp/active/print")) as ActivePPPoESession[]) ?? []).sort(
+          (firstSession, secondSession) =>
+            (firstSession.name ?? firstSession.user ?? "").localeCompare(
+              secondSession.name ?? secondSession.user ?? "",
+            ),
+        ),
+      [] as ActivePPPoESession[],
+    );
+    const interfaces = await run(
+      "interfaces",
+      async () =>
+        (((await connection.write("/interface/print", [
+          "=.proplist=name,type,running,disabled,rx-byte,tx-byte,rx-packet,tx-packet",
+        ])) as InterfaceStats[]) ?? []),
+      [] as InterfaceStats[],
+    );
+    const logs = await run(
+      "logs",
+      async () =>
+        (((await connection.write("/log/print", [
+          "=.proplist=time,topics,message",
+        ])) as RouterLogEntry[]) ?? [])
+          .slice(-logLimit)
+          .reverse(),
+      [] as RouterLogEntry[],
+    );
+
+    return { identity, resource, sessions, interfaces, logs, errors };
+  });
+}
+
 // ─── Update PPPoE Secret Fields ────────────────────────────────────────────────
 
 export interface PPPoESecretUpdate {

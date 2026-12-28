@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
+import { requireAdmin } from "@/src/lib/admin-auth";
 import { RouterOSAPI } from "node-routeros";
 
-export async function GET() {
+export async function GET(request: Request) {
+  const denied = requireAdmin(request);
+  if (denied) return denied;
   const conn = new RouterOSAPI({
     host: process.env.MIKROTIK_HOST || "",
     user: process.env.MIKROTIK_USER || "",

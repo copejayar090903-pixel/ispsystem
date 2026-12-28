@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireAdmin } from "@/src/lib/admin-auth";
 import { createSupabaseServerClient } from "@/src/lib/supabase";
 import { sendBillingReminder, type BillingReminderPayload } from "@/src/lib/brevo";
 import { sendBillingReminderSms, type BillingReminderSmsPayload } from "@/src/lib/httpsms";
@@ -21,6 +22,8 @@ export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const denied = requireAdmin(req);
+  if (denied) return denied;
   const { id: customerId } = await params;
 
   if (!customerId) {

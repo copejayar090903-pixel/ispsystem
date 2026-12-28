@@ -1,13 +1,14 @@
 import { createSupabaseServerClient } from "./supabase";
 import {
-  getActivePPPoESessions,
   getInterfaceStats,
-  getRouterIdentity,
-  getRouterLogs,
-  getSystemResource,
+  getMikrotikSnapshot,
+  type ActivePPPoESession,
   type InterfaceStats,
+  type RouterIdentity,
   type RouterLogEntry,
+  type SystemResource,
 } from "./mikrotik";
+import { cache } from "./redis";
 import {
   getVsolOltBridgeConfig,
   getVsolOltConfig,
@@ -28,6 +29,11 @@ import type {
 
 const LOW_SIGNAL_DBM = -27;
 const LOS_SIGNAL_DBM = -35;
+const OVERVIEW_FRESH_SECONDS = 30;
+const OVERVIEW_STALE_SECONDS = 600;
+const OLT_CACHE_SECONDS = 180;
+
+const overviewInflight = new Map<string, Promise<NocOverview>>();
 
 type Row = Record<string, any>;
 
@@ -121,15 +127,208 @@ function rangeDays(range: NocRange): number {
   return 30;
 }
 
+type MikrotikLive = {
+  routerOnline: boolean;
+  routerError: string | null;
+  identity: RouterIdentity;
+  resource: SystemResource;
+  sessions: ActivePPPoESession[];
+  ifacesOne: InterfaceStats[];
+  rateByName: Map<string, { rxMbps: number; txMbps: number }>;
+  hasRateSample: boolean;
+  routerLogs: RouterLogEntry[];
+};
+
+type OltLive = {
+  configured: boolean;
+  status: "online" | "offline" | "not_configured";
+  source: "bridge" | "snmp" | null;
+  snapshot: VsolOltSnapshot | null;
+  error: string | null;
+};
+
+const OLT_CACHE_KEY = "noc:olt:snapshot";
+let oltInflight: Promise<OltLive> | null = null;
+let lastIfSample: {
+  at: number;
+  byName: Map<string, { rx: number; tx: number }>;
+} | null = null;
+
+async function collectMikrotikLive(): Promise<MikrotikLive> {
+  let snapshot;
+  try {
+    snapshot = await getMikrotikSnapshot(120);
+  } catch (error) {
+    return {
+      routerOnline: false,
+      routerError: error instanceof Error ? error.message : String(error),
+      identity: {},
+      resource: {},
+      sessions: [],
+      ifacesOne: [],
+      rateByName: new Map(),
+      hasRateSample: false,
+      routerLogs: [],
+    };
+  }
+
+  const routerOnline =
+    !snapshot.errors.identity && !snapshot.errors.resource && !snapshot.errors.sessions;
+  const routerError =
+    snapshot.errors.identity ?? snapshot.errors.resource ?? snapshot.errors.sessions ?? null;
+  const ifacesOne = snapshot.interfaces;
+  const startedAt = Date.now();
+  const current = new Map<string, { rx: number; tx: number }>();
+  for (const iface of ifacesOne) {
+    current.set(iface.name, {
+      rx: Number(iface["rx-byte"] ?? 0),
+      tx: Number(iface["tx-byte"] ?? 0),
+    });
+  }
+
+  const rateByName = new Map<string, { rxMbps: number; txMbps: number }>();
+  const previous = lastIfSample;
+  const elapsedMs = previous ? startedAt - previous.at : 0;
+  if (ifacesOne.length > 0 && previous && elapsedMs >= 1000 && elapsedMs <= 120000) {
+    const seconds = elapsedMs / 1000;
+    for (const [name, cur] of current) {
+      const prev = previous.byName.get(name);
+      if (!prev) continue;
+      rateByName.set(name, {
+        rxMbps: Math.max(0, round(((cur.rx - prev.rx) * 8) / 1_000_000 / seconds, 2)),
+        txMbps: Math.max(0, round(((cur.tx - prev.tx) * 8) / 1_000_000 / seconds, 2)),
+      });
+    }
+  } else if (ifacesOne.length > 0) {
+    // First sample in this process: take one short second reading.
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    const second = await getInterfaceStats().catch(() => null);
+    if (second) {
+      const seconds = Math.max(1, (Date.now() - startedAt) / 1000);
+      const secondByName = new Map<string, InterfaceStats>();
+      for (const iface of second) secondByName.set(iface.name, iface);
+      for (const first of ifacesOne) {
+        const next = secondByName.get(first.name);
+        if (!next) continue;
+        const rxDelta = Number(next["rx-byte"] ?? 0) - Number(first["rx-byte"] ?? 0);
+        const txDelta = Number(next["tx-byte"] ?? 0) - Number(first["tx-byte"] ?? 0);
+        rateByName.set(first.name, {
+          rxMbps: Math.max(0, round((rxDelta * 8) / 1_000_000 / seconds, 2)),
+          txMbps: Math.max(0, round((txDelta * 8) / 1_000_000 / seconds, 2)),
+        });
+      }
+    }
+  }
+  if (ifacesOne.length > 0) {
+    lastIfSample = { at: startedAt, byName: current };
+  }
+
+  return {
+    routerOnline,
+    routerError,
+    identity: snapshot.identity,
+    resource: snapshot.resource,
+    sessions: snapshot.sessions,
+    ifacesOne,
+    rateByName,
+    hasRateSample: rateByName.size > 0,
+    routerLogs: snapshot.logs,
+  };
+}
+
+async function fetchOltLive(configured: boolean, bridge: ReturnType<typeof getSafeBridgeConfig>): Promise<OltLive> {
+  try {
+    let source: "bridge" | "snmp";
+    let snapshot: VsolOltSnapshot;
+    if (bridge) {
+      snapshot = await readVsolOltBridgeSnapshot();
+      source = "bridge";
+    } else {
+      const config = getVsolOltConfig();
+      await testVsolOltConnection(config);
+      snapshot = await readVsolOltSnapshot(config);
+      source = "snmp";
+    }
+    await cache.set(OLT_CACHE_KEY, { source, snapshot }, OLT_CACHE_SECONDS);
+    return { configured, status: "online", source, snapshot, error: null };
+  } catch (error) {
+    return {
+      configured,
+      status: "offline",
+      source: null,
+      snapshot: null,
+      error: error instanceof Error ? error.message : String(error),
+    };
+  }
+}
+
+async function collectOltLive(): Promise<OltLive> {
+  const bridge = getSafeBridgeConfig();
+  const configured =
+    Boolean(bridge) ||
+    Boolean(process.env.VSOL_OLT_HOST && process.env.VSOL_OLT_SNMP_COMMUNITY);
+  if (!configured) {
+    return { configured, status: "not_configured", source: null, snapshot: null, error: null };
+  }
+
+  const cached = await cache.get<{ source: "bridge" | "snmp"; snapshot: VsolOltSnapshot }>(
+    OLT_CACHE_KEY,
+  );
+  if (cached?.snapshot) {
+    return { configured, status: "online", source: cached.source, snapshot: cached.snapshot, error: null };
+  }
+
+  if (oltInflight) return oltInflight;
+  oltInflight = fetchOltLive(configured, bridge).finally(() => {
+    oltInflight = null;
+  });
+  return oltInflight;
+}
+
 export async function collectNocOverview(
   rawRange: string | null,
   rawPeriod?: string | null,
 ): Promise<NocOverview> {
   const range = normalizeNocRange(rawRange);
   const period = normalizeRevenuePeriod(rawPeriod ?? null);
+  const cacheKey = `noc:overview:${range}:${period}`;
+
+  const cached = await cache.get<{ at: number; overview: NocOverview }>(cacheKey);
+  if (cached && Date.now() - cached.at < OVERVIEW_FRESH_SECONDS * 1000) {
+    return cached.overview;
+  }
+
+  let running = overviewInflight.get(cacheKey);
+  if (!running) {
+    running = buildNocOverview(range, period)
+      .then(async (overview) => {
+        await cache.set(cacheKey, { at: Date.now(), overview }, OVERVIEW_STALE_SECONDS);
+        return overview;
+      })
+      .finally(() => {
+        overviewInflight.delete(cacheKey);
+      });
+    overviewInflight.set(cacheKey, running);
+  }
+
+  if (cached?.overview) {
+    // Return the last result now and refresh it in the background.
+    running.catch(() => undefined);
+    return cached.overview;
+  }
+  return running;
+}
+
+async function buildNocOverview(
+  range: NocRange,
+  period: RevenuePeriod,
+): Promise<NocOverview> {
   const now = new Date();
   const capturedAt = now.toISOString();
   const supabase = createSupabaseServerClient();
+
+  const mikrotikPromise = collectMikrotikLive();
+  const oltPromise = collectOltLive();
 
   const [customersRes, plansRes, billsRes, paymentsRes, logsRes, devicesRes, onusRes, alertsRes, monitorLogsRes, bandwidthRes, routerLogsDbRes] =
     await Promise.all([
@@ -406,14 +605,16 @@ export async function collectNocOverview(
   );
 
   // ── MikroTik live collection ─────────────────────────────────────────────
-  const [identityRes, resourceRes, sessionsRes, ifacesRes, routerLogsRes] =
-    await Promise.allSettled([
-      getRouterIdentity(),
-      getSystemResource(),
-      getActivePPPoESessions(),
-      getInterfaceStats(),
-      getRouterLogs(120),
-    ]);
+  const mt = await mikrotikPromise;
+  const identity = mt.identity;
+  const resource = mt.resource;
+  const sessions = mt.sessions;
+  const ifacesOne = mt.ifacesOne;
+  const routerLogs = mt.routerLogs;
+  const routerOnline = mt.routerOnline;
+  const routerError = mt.routerError;
+  const rateByName = mt.rateByName;
+  const hasRateSample = mt.hasRateSample;
 
   const li = process.env.MIKROTIK_HOST
     ? process.env.MIKROTIK_HOST.includes(":")
@@ -421,60 +622,10 @@ export async function collectNocOverview(
       : `${process.env.MIKROTIK_HOST}:${process.env.MIKROTIK_PORT ?? 10251}`
     : null;
 
-  let routerOnline = false;
-  let routerError: string | null = null;
-  if (identityRes.status === "rejected") {
-    routerError =
-      identityRes.reason instanceof Error
-        ? identityRes.reason.message
-        : String(identityRes.reason);
-  } else if (resourceRes.status === "rejected") {
-    routerError =
-      resourceRes.reason instanceof Error
-        ? resourceRes.reason.message
-        : String(resourceRes.reason);
-  } else if (sessionsRes.status === "rejected") {
-    routerError =
-      sessionsRes.reason instanceof Error
-        ? sessionsRes.reason.message
-        : String(sessionsRes.reason);
-  } else {
-    routerOnline = true;
-  }
-
-  const identity = identityRes.status === "fulfilled" ? identityRes.value : {};
-  const resource = resourceRes.status === "fulfilled" ? resourceRes.value : {};
-  const sessions = sessionsRes.status === "fulfilled" ? sessionsRes.value : [];
-  const ifacesOne = ifacesRes.status === "fulfilled" ? ifacesRes.value : [];
-  const routerLogs = routerLogsRes.status === "fulfilled" ? routerLogsRes.value : [];
-
-  let ifacesTwo: InterfaceStats[] | null = null;
-  if (ifacesOne.length > 0) {
-    await new Promise((resolve) => setTimeout(resolve, 1000));
-    ifacesTwo = await getInterfaceStats().catch(() => null);
-  }
-
   const isRunning = (iface: InterfaceStats) =>
     iface.running === "true" && iface.disabled !== "true";
   const isPppoeVirtual = (name: string) =>
     name.startsWith("<pppoe-") || name.startsWith("pppoe-") || name.startsWith("<l2tp-");
-
-  const secondByName = new Map<string, InterfaceStats>();
-  for (const iface of ifacesTwo ?? []) secondByName.set(iface.name, iface);
-
-  const rateByName = new Map<string, { rxMbps: number; txMbps: number }>();
-  if (ifacesTwo) {
-    for (const first of ifacesOne) {
-      const second = secondByName.get(first.name);
-      if (!second) continue;
-      const rxDelta = Number(second["rx-byte"] ?? 0) - Number(first["rx-byte"] ?? 0);
-      const txDelta = Number(second["tx-byte"] ?? 0) - Number(first["tx-byte"] ?? 0);
-      rateByName.set(first.name, {
-        rxMbps: Math.max(0, round((rxDelta * 8) / 1_000_000, 2)),
-        txMbps: Math.max(0, round((txDelta * 8) / 1_000_000, 2)),
-      });
-    }
-  }
 
   const runningIfaces = ifacesOne.filter(isRunning);
   const wanCandidates = runningIfaces.filter(
@@ -510,7 +661,7 @@ export async function collectNocOverview(
 
   let totalRxMbps: number | null = null;
   let totalTxMbps: number | null = null;
-  if (ifacesTwo) {
+  if (hasRateSample) {
     const rxRates: number[] = [];
     const txRates: number[] = [];
     for (const iface of ifacesOne) {
@@ -574,34 +725,12 @@ export async function collectNocOverview(
       : null;
 
   // ── OLT live collection ──────────────────────────────────────────────────
-  const oltConfigured =
-    Boolean(getSafeBridgeConfig()) ||
-    Boolean(process.env.VSOL_OLT_HOST && process.env.VSOL_OLT_SNMP_COMMUNITY);
-
-  let oltStatus: "online" | "offline" | "not_configured" = oltConfigured
-    ? "offline"
-    : "not_configured";
-  let oltSource: "bridge" | "snmp" | null = null;
-  let oltSnapshot: VsolOltSnapshot | null = null;
-  let oltError: string | null = null;
-
-  if (oltConfigured) {
-    try {
-      if (getSafeBridgeConfig()) {
-        oltSnapshot = await readVsolOltBridgeSnapshot();
-        oltSource = "bridge";
-      } else {
-        const config = getVsolOltConfig();
-        await testVsolOltConnection(config);
-        oltSnapshot = await readVsolOltSnapshot(config);
-        oltSource = "snmp";
-      }
-      oltStatus = "online";
-    } catch (error) {
-      oltStatus = "offline";
-      oltError = error instanceof Error ? error.message : String(error);
-    }
-  }
+  const oltLive = await oltPromise;
+  const oltConfigured = oltLive.configured;
+  const oltStatus = oltLive.status;
+  const oltSource = oltLive.source;
+  const oltSnapshot = oltLive.snapshot;
+  const oltError = oltLive.error;
 
   const onuRows: NocOnuRow[] = (oltSnapshot?.onus ?? []).map((onu) => {
     const rx = onu.rxPowerDbm;

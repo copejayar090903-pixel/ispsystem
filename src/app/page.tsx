@@ -527,215 +527,220 @@ export default function Home() {
   ];
 
   return (
-    <main className="min-h-screen bg-[radial-gradient(circle_at_top_left,rgba(37,99,235,0.14),transparent_42rem),linear-gradient(180deg,#f8fafc,#eff6ff)] dark:bg-[radial-gradient(circle_at_top_left,rgba(37,99,235,0.06),transparent_42rem)] dark:bg-slate-950 text-slate-950 dark:text-slate-100 transition-colors duration-300 pb-20">
-      {/* Decorative gradient blob */}
-      <div className="absolute top-1/4 right-10 w-96 h-96 bg-blue-400/10 dark:bg-blue-600/5 rounded-full filter blur-[80px] pointer-events-none" />
-      <div className="absolute top-2/3 left-5 w-80 h-80 bg-emerald-400/10 dark:bg-emerald-600/5 rounded-full filter blur-[80px] pointer-events-none" />
-
-      {/* Header bar */}
-      <header className="border-b border-slate-200/60 dark:border-slate-800 bg-white/70 dark:bg-slate-950/70 backdrop-blur-md sticky top-0 z-40">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="h-10 w-10 rounded-xl bg-gradient-to-br from-blue-600 to-emerald-500 flex items-center justify-center text-white shadow-md shadow-blue-500/15">
+    <main className="relative min-h-screen overflow-x-hidden bg-[#f5f7fb] text-slate-900 transition-colors duration-300 dark:bg-slate-950 dark:text-slate-100">
+      {/* Header */}
+      <header className="sticky top-0 z-40 border-b border-slate-200/70 bg-white/80 backdrop-blur-xl dark:border-slate-800/80 dark:bg-slate-950/80">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6 lg:px-8">
+          <Link href="/" className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-sky-600 to-cyan-400 text-white shadow-lg shadow-sky-500/25">
               <Network className="h-5 w-5" />
             </div>
             <div className="flex flex-col">
-              <span className="font-bold tracking-tight text-slate-900 dark:text-white leading-tight">Devcop IT Solution</span>
-              <span className="text-[9px] font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-widest leading-none">Fiber Optics</span>
+              <span className="text-sm font-extrabold leading-tight tracking-tight text-slate-900 dark:text-white">Devcop IT Solution</span>
+              <span className="text-[10px] font-bold uppercase leading-none tracking-[0.2em] text-slate-400">Fiber Internet</span>
             </div>
-          </div>
+          </Link>
+
+          <nav className="hidden items-center gap-7 text-sm font-semibold text-slate-500 dark:text-slate-400 md:flex">
+            <a href="#features" className="transition hover:text-slate-900 dark:hover:text-white">Why Devcop</a>
+            <a href="#packages" className="transition hover:text-slate-900 dark:hover:text-white">Packages</a>
+            <a href="#feedback" className="transition hover:text-slate-900 dark:hover:text-white">Feedback</a>
+            <a href="#faq" className="transition hover:text-slate-900 dark:hover:text-white">Help</a>
+          </nav>
+
           <Link href="/admin/dashboard">
-            <Button variant="ghost" size="sm" className="gap-1.5 font-medium hover:bg-slate-100 dark:hover:bg-slate-900">
+            <Button size="sm" className="h-9 gap-1.5 rounded-full bg-slate-900 px-4 text-xs font-bold text-white hover:bg-slate-800 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-200">
               Admin Portal <ArrowRight className="h-3.5 w-3.5" />
             </Button>
           </Link>
         </div>
       </header>
 
-      {/* Hero & Payment Lookup Section */}
-      <section className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-12 sm:pt-20 pb-16 grid lg:grid-cols-[1.05fr_0.95fr] gap-12 lg:gap-16 items-start">
-        <div className="space-y-6 text-center lg:text-left lg:pt-4">
-          <div className="inline-flex items-center gap-2 rounded-full border border-blue-200/80 dark:border-blue-800 bg-blue-50/50 dark:bg-slate-900 px-4 py-1.5 text-xs font-semibold text-blue-700 dark:text-blue-400 shadow-sm backdrop-blur">
-            <Sparkles className="h-3.5 w-3.5 text-amber-500 animate-pulse" /> Gigabit Home &amp; Business Fiber
+      {/* Hero + billing portal */}
+      <section className="relative">
+        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_15%_0%,rgba(14,165,233,0.16),transparent_45%),radial-gradient(circle_at_95%_10%,rgba(16,185,129,0.14),transparent_42%)]" />
+        <div className="relative mx-auto grid max-w-6xl items-start gap-10 px-4 pb-16 pt-12 sm:px-6 sm:pt-16 lg:grid-cols-[1.05fr_0.95fr] lg:gap-16 lg:px-8 lg:pb-24">
+          <div className="space-y-7 text-center lg:pt-4 lg:text-left">
+            <div className="inline-flex items-center gap-2 rounded-full border border-sky-200/80 bg-white/70 px-4 py-1.5 text-xs font-bold text-sky-700 shadow-sm backdrop-blur dark:border-sky-500/25 dark:bg-slate-900/70 dark:text-sky-300">
+              <Sparkles className="h-3.5 w-3.5 text-amber-500" /> Gigabit home &amp; business fiber
+            </div>
+            <h1 className="font-display text-4xl font-extrabold leading-[1.05] tracking-tight text-slate-900 dark:text-white sm:text-5xl lg:text-[3.4rem]">
+              Fiber internet that keeps up with your day.
+            </h1>
+            <p className="mx-auto max-w-xl text-base leading-relaxed text-slate-600 dark:text-slate-400 sm:text-lg lg:mx-0">
+              Check your bill, renew your plan, and upload your GCash or Maya receipt in one place. Your connection comes back as soon as we verify the payment.
+            </p>
+            <div className="flex flex-col items-center gap-3 sm:flex-row sm:justify-center lg:justify-start">
+              <Button
+                onClick={() => document.getElementById("bill-portal")?.scrollIntoView({ behavior: "smooth", block: "start" })}
+                className="h-12 w-full rounded-2xl bg-gradient-to-r from-sky-600 to-cyan-500 px-7 text-sm font-bold text-white shadow-lg shadow-sky-500/25 hover:from-sky-700 hover:to-cyan-600 sm:w-auto"
+              >
+                <Receipt className="mr-2 h-4 w-4" /> Check my bill
+              </Button>
+              <a href="#packages" className="flex h-12 w-full items-center justify-center rounded-2xl border border-slate-300 bg-white/70 px-7 text-sm font-bold text-slate-700 transition hover:border-slate-400 hover:bg-white dark:border-slate-700 dark:bg-slate-900/60 dark:text-slate-200 sm:w-auto">
+                View packages
+              </a>
+            </div>
+            <div className="grid grid-cols-3 gap-4 border-t border-slate-200/80 pt-7 dark:border-slate-800">
+              <div className="text-center lg:text-left">
+                <p className="font-display text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white sm:text-3xl">99.9%</p>
+                <p className="mt-1 text-[10px] font-bold uppercase tracking-widest text-slate-400">Uptime rate</p>
+              </div>
+              <div className="border-x border-slate-200/80 px-4 text-center dark:border-slate-800 lg:text-left">
+                <p className="font-display text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white sm:text-3xl">&lt;4ms</p>
+                <p className="mt-1 text-[10px] font-bold uppercase tracking-widest text-slate-400">Ping latency</p>
+              </div>
+              <div className="text-center lg:text-left">
+                <p className="font-display text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white sm:text-3xl">24/7</p>
+                <p className="mt-1 text-[10px] font-bold uppercase tracking-widest text-slate-400">Support</p>
+              </div>
+            </div>
           </div>
-          <h1 className="font-display text-4xl sm:text-6xl font-extrabold tracking-tight text-slate-900 dark:text-white leading-[1.05]">
-            Fast fiber connection, <span className="bg-gradient-to-r from-blue-600 to-emerald-500 bg-clip-text text-transparent">simple statements.</span>
-          </h1>
-          <p className="max-w-xl text-base sm:text-lg text-slate-600 dark:text-slate-350 leading-relaxed mx-auto lg:mx-0">
-            Check your outstanding statement, download receipts, and upload payment confirmation. Paste your GCash reference number to trigger instant automated reconnection.
-          </p>
-          <div className="grid grid-cols-3 gap-6 max-w-md mx-auto lg:mx-0 pt-6 text-xs font-medium text-slate-500 dark:text-slate-400">
-            <div className="flex flex-col items-center lg:items-start space-y-1">
-              <span className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight">99.9%</span>
-              <span className="text-[10px] uppercase font-bold text-slate-400">Uptime Rate</span>
-            </div>
-            <div className="flex flex-col items-center lg:items-start space-y-1 border-x border-slate-200/80 dark:border-slate-800 px-4">
-              <span className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight">&lt;4ms</span>
-              <span className="text-[10px] uppercase font-bold text-slate-400">Ping latency</span>
-            </div>
-            <div className="flex flex-col items-center lg:items-start space-y-1">
-              <span className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight">24/7</span>
-              <span className="text-[10px] uppercase font-bold text-slate-400">Support Ops</span>
-            </div>
-          </div>
-        </div>
 
-        {/* Dynamic Billing Portal Card */}
-        <div id="bill-portal" className="w-full">
-          <Card className="bg-white/90 dark:bg-slate-950/90 shadow-2xl border border-slate-200/50 dark:border-slate-850/80 backdrop-blur-md rounded-3xl overflow-hidden shadow-blue-500/5 transition duration-300">
-            {found && customerData ? (
-              <CardHeader className="flex flex-row items-center justify-between gap-4 px-6 py-5">
-                <div className="flex flex-col text-left">
-                  <span className="text-[11px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Account Number:</span>
-                  <span className="text-lg font-black text-slate-800 dark:text-slate-200 font-mono tracking-wider">{customerData.account_number}</span>
-                </div>
-                <Button
-                  onClick={() => { setFound(false); setShowRenewal(false); }}
-                  className="bg-[#00cbab] hover:bg-[#00b598] text-white font-bold px-5 py-2 rounded-xl text-sm border-0 shadow-md shadow-[#00cbab]/20 transition-all"
-                >
-                  Logout
-                </Button>
-              </CardHeader>
-            ) : (
-              <CardHeader className="border-b border-slate-100 dark:border-slate-900 bg-slate-50/50 dark:bg-slate-900/10 py-5">
-                <div className="flex items-center gap-3">
-                  <div className="h-10 w-10 rounded-2xl bg-blue-500/10 dark:bg-blue-500/20 flex items-center justify-center text-blue-600 dark:text-blue-400">
-                    <Receipt className="h-5 w-5" />
+          {/* Billing portal card */}
+          <div id="bill-portal" className="w-full scroll-mt-24">
+            <Card className="relative overflow-hidden rounded-[28px] border border-slate-200/80 bg-white shadow-[0_24px_70px_-24px_rgba(15,23,42,0.35)] dark:border-slate-800 dark:bg-slate-900">
+              <div className="absolute inset-x-0 top-0 h-1.5 bg-gradient-to-r from-sky-500 via-cyan-400 to-emerald-400" />
+              {found && customerData ? (
+                <CardHeader className="flex flex-row items-center justify-between gap-4 px-6 pb-2 pt-7">
+                  <div className="flex flex-col text-left">
+                    <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Account number</span>
+                    <span className="font-mono text-lg font-black tracking-wider text-slate-900 dark:text-white">{customerData.account_number}</span>
                   </div>
-                  <div>
-                    <CardTitle className="text-base font-bold">Account & Billing Tracker</CardTitle>
-                    <CardDescription>Instant account lookup, balance, and payments gateway</CardDescription>
-                  </div>
-                </div>
-              </CardHeader>
-            )}
-            <CardContent className="pt-6 space-y-6">
-              {!found ? (
-                // Initial Search view
-                <div className="space-y-6">
-                  <div className="space-y-2">
-                    <label className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Account Lookup</label>
-                    <div className="flex gap-2.5">
-                      <Input
-                        value={accountNumber}
-                        onChange={(e) => setAccountNumber(e.target.value)}
-                        placeholder="Enter 9-digit account number (e.g. 997707322)"
-                        className="rounded-xl h-11 border-slate-200 dark:border-slate-850 dark:bg-slate-900 focus-visible:ring-blue-500 text-sm font-medium"
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") void handleLookup();
-                        }}
-                      />
-                      <Button
-                        onClick={() => void handleLookup()}
-                        disabled={loading}
-                        className="h-11 rounded-xl px-5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-medium shadow-lg shadow-blue-500/15"
-                      >
-                        {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4 mr-1.5" />} Search
-                      </Button>
-                    </div>
-                  </div>
-                  <div className="flex gap-3 text-xs text-slate-500 dark:text-slate-450 bg-slate-50 dark:bg-slate-900/40 p-4 rounded-2xl border border-slate-100 dark:border-slate-850">
-                    <ShieldCheck className="h-5 w-5 text-emerald-500 flex-shrink-0" />
-                    <span>No registration or login password required. Query your details securely using your account number only.</span>
-                  </div>
-                </div>
+                  <Button
+                    onClick={() => { setFound(false); setShowRenewal(false); }}
+                    variant="outline"
+                    size="sm"
+                    className="h-9 rounded-full border-slate-200 px-4 text-xs font-bold dark:border-slate-700"
+                  >
+                    Logout
+                  </Button>
+                </CardHeader>
               ) : (
-                customerData && (
-                  <div className="space-y-5 animate-in fade-in slide-in-from-bottom-2 duration-300">
-                    {/* LOCKED / SUSPENDED BANNER */}
-                    {isLocked && (
-                      <div className="rounded-2xl border border-rose-200 bg-rose-50 dark:border-rose-500/30 dark:bg-rose-500/10 p-4 flex gap-3 items-start animate-in fade-in duration-300">
-                        <AlertTriangle className="h-5 w-5 text-rose-500 flex-shrink-0 mt-0.5" />
-                        <div className="space-y-1 flex-1">
-                          <p className="text-sm font-bold text-rose-800 dark:text-rose-300">Account Locked / Suspended</p>
-                          <p className="text-xs text-rose-700/80 dark:text-rose-400/80 leading-relaxed">
-                            Your account is suspended due to an overdue balance or expired subscription. Please renew your subscription to restore service.
-                          </p>
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Pending payment banner */}
-                    {pendingPayment && (
-                      <div className="rounded-2xl border border-amber-200 bg-amber-50 dark:border-amber-500/30 dark:bg-amber-500/10 p-4 flex gap-3 items-start animate-in fade-in duration-300">
-                        <div className="h-5 w-5 flex-shrink-0 mt-0.5 text-amber-500">⏳</div>
-                        <div className="space-y-0.5 flex-1">
-                          <p className="text-sm font-bold text-amber-800 dark:text-amber-300">Payment Pending Verification</p>
-                          <p className="text-xs text-amber-700/80 dark:text-amber-400/80 leading-relaxed">
-                            You have already submitted a payment of <strong>{formatCurrency(pendingPayment.amount_paid)}</strong> via <strong className="capitalize">{pendingPayment.method}</strong>. Our team is reviewing it. Connection will be restored once verified (usually within 2 hours on business days).
-                          </p>
-                        </div>
-                      </div>
-                    )}
-
-                    {/* S2S Styled Core Dashboard */}
-                    <div className="flex flex-col items-center space-y-6 pt-2">
-                      <hr className="w-full border-slate-100 dark:border-slate-800/80" />
-
-                      {/* Customer particulars */}
-                      <div className="text-center">
-                        <h3 className="text-xl font-black text-slate-800 dark:text-white leading-tight">{customerData.full_name}</h3>
-                      </div>
-
-                      {/* Internet time left label */}
-                      <div className="text-center font-bold text-slate-600 dark:text-slate-300 text-sm tracking-wide mt-2">
-                        Internet time left
-                      </div>
-
-                      {/* Countdown Digital Boxes */}
-                      <div className="flex items-center justify-center gap-3 sm:gap-4 py-2">
-                        {/* Days */}
-                        <div className="flex flex-col items-center gap-1.5">
-                          <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Days</span>
-                          <div className={`w-16 h-16 sm:w-20 sm:h-20 ${timeLeft?.isOverdue ? "bg-rose-500 shadow-rose-500/20" : "bg-[#00cbab] shadow-[#00cbab]/20"} text-white flex items-center justify-center rounded-2xl text-2xl sm:text-3xl font-black shadow-lg transition-colors`}>
-                            {timeLeft ? String(timeLeft.days).padStart(2, '0') : "00"}
-                          </div>
-                        </div>
-
-                        {/* Hours */}
-                        <div className="flex flex-col items-center gap-1.5">
-                          <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Hours</span>
-                          <div className={`w-16 h-16 sm:w-20 sm:h-20 ${timeLeft?.isOverdue ? "bg-rose-500 shadow-rose-500/20" : "bg-[#00cbab] shadow-[#00cbab]/20"} text-white flex items-center justify-center rounded-2xl text-2xl sm:text-3xl font-black shadow-lg transition-colors`}>
-                            {timeLeft ? String(timeLeft.hours).padStart(2, '0') : "00"}
-                          </div>
-                        </div>
-
-                        {/* Minutes */}
-                        <div className="flex flex-col items-center gap-1.5">
-                          <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Minutes</span>
-                          <div className={`w-16 h-16 sm:w-20 sm:h-20 ${timeLeft?.isOverdue ? "bg-rose-500 shadow-rose-500/20" : "bg-[#00cbab] shadow-[#00cbab]/20"} text-white flex items-center justify-center rounded-2xl text-2xl sm:text-3xl font-black shadow-lg transition-colors`}>
-                            {timeLeft ? String(timeLeft.minutes).padStart(2, '0') : "00"}
-                          </div>
-                        </div>
-
-                        {/* Seconds */}
-                        <div className="flex flex-col items-center gap-1.5">
-                          <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Seconds</span>
-                          <div className={`w-16 h-16 sm:w-20 sm:h-20 ${timeLeft?.isOverdue ? "bg-rose-500 shadow-rose-500/20" : "bg-[#00cbab] shadow-[#00cbab]/20"} text-white flex items-center justify-center rounded-2xl text-2xl sm:text-3xl font-black shadow-lg transition-colors`}>
-                            {timeLeft ? String(timeLeft.seconds).padStart(2, '0') : "00"}
-                          </div>
-                        </div>
-                      </div>
-
-                      {timeLeft?.isOverdue && (
-                        <div className="text-center text-xs font-semibold text-rose-500 dark:text-rose-400 animate-pulse">
-                          ⚠️ Subscription Expired ! Please purchase load to restore your connection.
-                        </div>
-                      )}
-
-                      {!showRenewal && (
-                        <div className="pt-5 border-t border-slate-100 dark:border-slate-800 flex flex-col items-center gap-2">
-                          <Button
-                            onClick={handleShowRenewal}
-                            className="w-full sm:w-auto px-8 h-12 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white font-bold text-sm shadow-lg shadow-emerald-500/20 transition-all flex items-center justify-center gap-2"
-                          >
-                            <RefreshCw className="h-4 w-4" />
-                            Purchase Load / Renew Subscription
-                          </Button>
-                          <p className="text-[11px] text-slate-400">Click to choose your plan and submit your GCash / Maya renewal receipt</p>
-                        </div>
-                      )}
+                <CardHeader className="px-6 pb-2 pt-7">
+                  <div className="flex items-center gap-3">
+                    <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-sky-50 text-sky-600 dark:bg-sky-500/10 dark:text-sky-400">
+                      <Receipt className="h-5 w-5" />
                     </div>
+                    <div>
+                      <CardTitle className="text-base font-extrabold text-slate-900 dark:text-white">Account &amp; Billing Tracker</CardTitle>
+                      <CardDescription className="text-xs">Check your balance and renew your plan</CardDescription>
+                    </div>
+                  </div>
+                </CardHeader>
+              )}
+              <CardContent className="space-y-6 px-6 pb-7 pt-5">
+                {!found ? (
+                  // Initial Search view
+                  <div className="space-y-5">
+                    <div className="space-y-2">
+                      <label className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Account number</label>
+                      <div className="relative">
+                        <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                        <Input
+                          value={accountNumber}
+                          onChange={(e) => setAccountNumber(e.target.value)}
+                          placeholder="Enter your 9-digit account number"
+                          className="h-12 rounded-2xl border-slate-200 bg-slate-50 pl-11 text-sm font-medium focus-visible:ring-sky-500 dark:border-slate-700 dark:bg-slate-950"
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") void handleLookup();
+                          }}
+                        />
+                      </div>
+                    </div>
+                    <Button
+                      onClick={() => void handleLookup()}
+                      disabled={loading}
+                      className="h-12 w-full rounded-2xl bg-gradient-to-r from-sky-600 to-cyan-500 text-sm font-bold text-white shadow-lg shadow-sky-500/20 hover:from-sky-700 hover:to-cyan-600"
+                    >
+                      {loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Search className="mr-2 h-4 w-4" />} Look up my account
+                    </Button>
+                    <div className="flex items-start gap-3 rounded-2xl border border-slate-100 bg-slate-50/80 p-4 text-[11px] leading-relaxed text-slate-500 dark:border-slate-800 dark:bg-slate-950/40 dark:text-slate-400">
+                      <ShieldCheck className="mt-0.5 h-4 w-4 flex-shrink-0 text-emerald-500" />
+                      <span>No registration or password needed. You only need your account number.</span>
+                    </div>
+                  </div>
+                ) : (
+                  customerData && (
+                    <div className="space-y-5 animate-in fade-in slide-in-from-bottom-2 duration-300">
+                      {/* LOCKED / SUSPENDED BANNER */}
+                      {isLocked && (
+                        <div className="flex items-start gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 dark:border-rose-500/30 dark:bg-rose-500/10">
+                          <AlertTriangle className="mt-0.5 h-5 w-5 flex-shrink-0 text-rose-500" />
+                          <div className="flex-1 space-y-1">
+                            <p className="text-sm font-bold text-rose-800 dark:text-rose-300">Account Locked / Suspended</p>
+                            <p className="text-xs leading-relaxed text-rose-700/80 dark:text-rose-400/80">
+                              Your account is suspended due to an overdue balance or expired subscription. Please renew your subscription to restore service.
+                            </p>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Pending payment banner */}
+                      {pendingPayment && (
+                        <div className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 dark:border-amber-500/30 dark:bg-amber-500/10">
+                          <div className="mt-0.5 h-5 w-5 flex-shrink-0 text-amber-500">⏳</div>
+                          <div className="flex-1 space-y-0.5">
+                            <p className="text-sm font-bold text-amber-800 dark:text-amber-300">Payment Pending Verification</p>
+                            <p className="text-xs leading-relaxed text-amber-700/80 dark:text-amber-400/80">
+                              You have already submitted a payment of <strong>{formatCurrency(pendingPayment.amount_paid)}</strong> via <strong className="capitalize">{pendingPayment.method}</strong>. Our team is reviewing it. Connection will be restored once verified (usually within 2 hours on business days).
+                            </p>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Account summary + countdown */}
+                      <div className="space-y-4">
+                        <div className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-slate-50/80 px-4 py-3 dark:border-slate-800 dark:bg-slate-950/40">
+                          <div className="min-w-0">
+                            <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Subscriber</p>
+                            <h3 className="truncate text-base font-extrabold leading-tight text-slate-900 dark:text-white">{customerData.full_name}</h3>
+                          </div>
+                          <span
+                            className={`shrink-0 rounded-full px-3 py-1 text-[10px] font-bold uppercase tracking-wider ${
+                              customerData.status === "active" && !timeLeft?.isOverdue
+                                ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"
+                                : "bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300"
+                            }`}
+                          >
+                            {customerData.status}
+                          </span>
+                        </div>
+
+                        <div className={`rounded-2xl p-4 text-white sm:p-5 ${timeLeft?.isOverdue ? "bg-gradient-to-br from-rose-500 to-rose-600" : "bg-gradient-to-br from-slate-900 via-slate-900 to-sky-900"}`}>
+                          <p className="text-center text-[10px] font-bold uppercase tracking-[0.2em] text-white/60">Internet time left</p>
+                          <div className="mt-3 grid grid-cols-4 gap-2 sm:gap-3">
+                            {[
+                              { label: "Days", value: timeLeft ? String(timeLeft.days).padStart(2, "0") : "00" },
+                              { label: "Hours", value: timeLeft ? String(timeLeft.hours).padStart(2, "0") : "00" },
+                              { label: "Minutes", value: timeLeft ? String(timeLeft.minutes).padStart(2, "0") : "00" },
+                              { label: "Seconds", value: timeLeft ? String(timeLeft.seconds).padStart(2, "0") : "00" },
+                            ].map((tile) => (
+                              <div key={tile.label} className="rounded-xl bg-white/10 px-1 py-3 text-center ring-1 ring-inset ring-white/10">
+                                <span className="block font-display text-2xl font-extrabold leading-none tabular-nums sm:text-3xl">{tile.value}</span>
+                                <span className="mt-1.5 block text-[9px] font-bold uppercase tracking-widest text-white/55">{tile.label}</span>
+                              </div>
+                            ))}
+                          </div>
+                          {timeLeft?.isOverdue && (
+                            <p className="mt-3 animate-pulse text-center text-[11px] font-semibold text-white/90">
+                              Subscription expired. Purchase load to restore your connection.
+                            </p>
+                          )}
+                        </div>
+
+                        {!showRenewal && (
+                          <div className="flex flex-col items-center gap-2">
+                            <Button
+                              onClick={handleShowRenewal}
+                              className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-sky-600 to-cyan-500 text-sm font-bold text-white shadow-lg shadow-sky-500/20 transition hover:from-sky-700 hover:to-cyan-600"
+                            >
+                              <RefreshCw className="h-4 w-4" /> Purchase Load / Renew Subscription
+                            </Button>
+                            <p className="text-center text-[11px] text-slate-400">Choose your plan and submit your GCash / Maya renewal receipt</p>
+                          </div>
+                        )}
+                      </div>
 
                     {/* ============= RENEWAL FLOW ============= */}
                     {showRenewal && (
@@ -1030,165 +1035,155 @@ export default function Home() {
             </CardContent>
           </Card>
         </div>
+        </div>
       </section>
 
       {/* Why Choose Devcop Section */}
-      <section className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-16 text-center">
-        <h2 className="text-xs font-bold uppercase tracking-widest text-blue-600 dark:text-blue-400 mb-3">
-          Devcop IT Experience
-        </h2>
-        <p className="font-display text-3xl sm:text-4xl font-extrabold text-slate-900 dark:text-white max-w-xl mx-auto mb-12">
-          Engineered for performance, designed for convenience.
-        </p>
-
-        <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4 pt-4">
+      <section id="features" className="mx-auto max-w-6xl scroll-mt-20 px-4 py-16 sm:px-6 lg:px-8">
+        <div className="mx-auto max-w-2xl text-center">
+          <h2 className="text-[11px] font-bold uppercase tracking-[0.2em] text-sky-600 dark:text-sky-400">Why Devcop</h2>
+          <p className="mt-3 font-display text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white sm:text-4xl">
+            Built for speed. Made for everyday use.
+          </p>
+        </div>
+        <div className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
           <FeatureCard
-            icon={<Zap className="h-6 w-6 text-amber-500" />}
+            icon={<Zap className="h-5 w-5 text-amber-500" />}
             title="Fast fiber speeds"
-            detail="Consistent upload and download channels with zero speed throttling."
+            detail="Stable upload and download channels with no speed throttling."
           />
           <FeatureCard
-            icon={<Clock className="h-6 w-6 text-blue-500" />}
-            title="Zero Latency Jitter"
-            detail="Perfect for home workspaces, online conferencing, and lag-free gaming."
+            icon={<Clock className="h-5 w-5 text-sky-500" />}
+            title="Zero latency jitter"
+            detail="Good for home workspaces, online meetings, and lag-free gaming."
           />
           <FeatureCard
-            icon={<ShieldCheck className="h-6 w-6 text-emerald-500" />}
-            title="Secure Statements"
-            detail="Lookup details and upload proofs securely using unique credentials."
+            icon={<ShieldCheck className="h-5 w-5 text-emerald-500" />}
+            title="Secure statements"
+            detail="Look up your details and upload proofs safely with your account number."
           />
           <FeatureCard
-            icon={<Users className="h-6 w-6 text-purple-500" />}
-            title="Local Operator Sync"
-            detail="Verification and support resolved directly by technicians in your area."
+            icon={<Users className="h-5 w-5 text-violet-500" />}
+            title="Local operator sync"
+            detail="Our technicians in your area verify payments and give support."
           />
         </div>
       </section>
 
       {/* Pricing / Plan Catalog Section */}
-      <section className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-16 border-t border-slate-200/60 dark:border-slate-900">
-        <div className="text-center mb-12">
-          <h2 className="text-xs font-bold uppercase tracking-widest text-emerald-600 dark:text-emerald-400 mb-3">
-            Internet Packages
-          </h2>
-          <p className="font-display text-3xl sm:text-4xl font-extrabold text-slate-900 dark:text-white max-w-xl mx-auto">
-            Choose the package plan that matches your speed requirements.
-          </p>
-        </div>
+      <section id="packages" className="scroll-mt-20 border-y border-slate-200/70 bg-white/60 py-16 dark:border-slate-800 dark:bg-slate-900/30">
+        <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+          <div className="mx-auto mb-12 max-w-2xl text-center">
+            <h2 className="text-[11px] font-bold uppercase tracking-[0.2em] text-emerald-600 dark:text-emerald-400">Internet Packages</h2>
+            <p className="mt-3 font-display text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white sm:text-4xl">
+              Pick the plan that fits your speed needs.
+            </p>
+          </div>
 
-        <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4 pt-4">
-          {planOffers.map((offer) => (
-            <Card
-              key={offer.name}
-              className="bg-white/80 dark:bg-slate-950/80 border border-slate-200/50 dark:border-slate-850 hover:border-blue-500 dark:hover:border-blue-500 hover:scale-[1.02] transition-all duration-300 rounded-3xl overflow-hidden flex flex-col justify-between"
-            >
-              <CardHeader className="pb-4">
-                <div className="flex justify-between items-start">
-                  <Badge variant="muted" className="bg-slate-100 dark:bg-slate-900 text-slate-700 dark:text-slate-350 text-[10px] px-2 py-0.5 rounded-full font-bold">
+          <div className="mx-auto grid max-w-4xl gap-5 md:grid-cols-3">
+            {planOffers.map((offer) => (
+              <Card
+                key={offer.name}
+                className="flex flex-col justify-between rounded-3xl border border-slate-200/80 bg-white shadow-sm transition duration-200 hover:-translate-y-0.5 hover:border-sky-300 hover:shadow-xl dark:border-slate-800 dark:bg-slate-900"
+              >
+                <CardHeader className="pb-4">
+                  <Badge variant="muted" className="w-fit rounded-full bg-sky-50 px-2.5 py-0.5 text-[10px] font-bold text-sky-700 dark:bg-sky-500/10 dark:text-sky-300">
                     {offer.tag}
                   </Badge>
-                </div>
-                <CardTitle className="text-lg font-bold mt-3">{offer.name}</CardTitle>
-                <div className="flex items-baseline gap-1 mt-2">
-                  <span className="text-3xl font-extrabold text-slate-900 dark:text-white">₱{offer.price}</span>
-                  <span className="text-xs text-slate-400">/mo</span>
-                </div>
-              </CardHeader>
-              <CardContent className="pt-0 space-y-6">
-                <div className="border-t border-slate-100 dark:border-slate-900/60 pt-4 space-y-3">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-slate-400">Internet Speed</span>
-                    <span className="font-bold text-slate-800 dark:text-slate-200">{offer.speed}</span>
+                  <CardTitle className="mt-3 text-lg font-extrabold">{offer.name}</CardTitle>
+                  <div className="mt-1 flex items-baseline gap-1">
+                    <span className="font-display text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white">₱{offer.price}</span>
+                    <span className="text-xs font-semibold text-slate-400">/month</span>
                   </div>
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-slate-400">Monthly Cap</span>
-                    <span className="font-bold text-slate-800 dark:text-slate-200">Unlimited</span>
+                </CardHeader>
+                <CardContent className="space-y-5 pt-0">
+                  <div className="space-y-3 border-t border-slate-100 pt-4 text-xs dark:border-slate-800">
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-400">Internet speed</span>
+                      <span className="font-bold text-slate-800 dark:text-slate-200">{offer.speed}</span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-400">Monthly cap</span>
+                      <span className="font-bold text-slate-800 dark:text-slate-200">Unlimited</span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-400">Contract period</span>
+                      <span className="font-bold text-slate-800 dark:text-slate-200">No lock-in</span>
+                    </div>
                   </div>
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-slate-400">Contract Period</span>
-                    <span className="font-bold text-slate-800 dark:text-slate-200">No Lock-in</span>
-                  </div>
-                </div>
 
-                <Button
-                  variant="outline"
-                  className="w-full rounded-xl hover:bg-blue-600 hover:text-white hover:border-blue-600 transition"
-                  onClick={() => {
-                    const el = document.getElementById("bill-portal");
-                    if (el) el.scrollIntoView({ behavior: "smooth" });
-                    toast.info(`Enter your subscriber ID to pay for ${offer.name}.`);
-                  }}
-                >
-                  Select Package
-                </Button>
-              </CardContent>
-            </Card>
-          ))}
+                  <Button
+                    variant="outline"
+                    className="h-11 w-full rounded-2xl font-bold transition hover:border-sky-600 hover:bg-sky-600 hover:text-white"
+                    onClick={() => {
+                      const el = document.getElementById("bill-portal");
+                      if (el) el.scrollIntoView({ behavior: "smooth" });
+                      toast.info(`Enter your subscriber ID to pay for ${offer.name}.`);
+                    }}
+                  >
+                    Choose {offer.name}
+                  </Button>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
         </div>
       </section>
 
       {/* Customer Testimonials Grid */}
-      <section className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-16 border-t border-slate-200/60 dark:border-slate-900">
-        <div className="text-center mb-12">
-          <h2 className="text-xs font-bold uppercase tracking-widest text-purple-600 dark:text-purple-400 mb-3">
-            User Feedback
-          </h2>
-          <p className="font-display text-3xl sm:text-4xl font-extrabold text-slate-900 dark:text-white max-w-xl mx-auto">
-            What our fiber subscribers are saying.
+      <section id="feedback" className="mx-auto max-w-6xl scroll-mt-20 px-4 py-16 sm:px-6 lg:px-8">
+        <div className="mx-auto mb-12 max-w-2xl text-center">
+          <h2 className="text-[11px] font-bold uppercase tracking-[0.2em] text-violet-600 dark:text-violet-400">User Feedback</h2>
+          <p className="mt-3 font-display text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white sm:text-4xl">
+            What our fiber subscribers say.
           </p>
         </div>
 
-        <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3 pt-4">
+        <div className="grid gap-5 md:grid-cols-3">
           <TestimonialCard
             name="John Carlo"
             role="Remote Software Engineer"
-            quote="The speed is extremely consistent, and checking my monthly balance takes under 10 seconds. Uploading the GCash reference is so simple!"
+            quote="The speed is very consistent, and checking my monthly balance takes under 10 seconds. Uploading the GCash reference is so simple!"
             stars={5}
           />
           <TestimonialCard
             name="Mylene Z."
             role="Online Store Owner"
-            quote="No issues or lag during high traffic hours. Automated reconnection kicked in instantly after my payment got approved. Incredible support!"
+            quote="No issues or lag during high traffic hours. Automatic reconnection started right after my payment got approved. Great support!"
             stars={5}
           />
           <TestimonialCard
             name="Andy B."
             role="Home Workspace"
-            quote="Pure fiber optics connection. Zero lock-in contract matches my preferences. The portal makes statement checkups easy."
+            quote="Pure fiber optics connection. The no lock-in contract fits my needs. The portal makes bill checkups easy."
             stars={5}
           />
         </div>
       </section>
 
       {/* Collapsible FAQ Section */}
-      <section className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-16 border-t border-slate-200/60 dark:border-slate-900">
-        <div className="text-center mb-10">
-          <h2 className="text-xs font-bold uppercase tracking-widest text-blue-600 dark:text-blue-400 mb-3">
-            Help Center
-          </h2>
-          <p className="font-display text-3xl font-extrabold text-slate-900 dark:text-white">
-            Frequently Asked Questions
+      <section id="faq" className="mx-auto max-w-3xl scroll-mt-20 px-4 pb-16 sm:px-6 lg:px-8">
+        <div className="mb-10 text-center">
+          <h2 className="text-[11px] font-bold uppercase tracking-[0.2em] text-sky-600 dark:text-sky-400">Help Center</h2>
+          <p className="mt-3 font-display text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white sm:text-4xl">
+            Frequently asked questions
           </p>
         </div>
 
-        <div className="space-y-3 pt-4">
+        <div className="divide-y divide-slate-100 overflow-hidden rounded-3xl border border-slate-200/80 bg-white dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900">
           {faqItems.map((item, index) => (
-            <div
-              key={index}
-              className="border border-slate-200/60 dark:border-slate-850 rounded-2xl overflow-hidden bg-white/40 dark:bg-slate-950/20 backdrop-blur-sm transition-all"
-            >
+            <div key={index}>
               <button
                 onClick={() => toggleFaq(index)}
-                className="w-full flex justify-between items-center px-6 py-4 text-left font-semibold text-sm hover:bg-slate-50/50 dark:hover:bg-slate-900/10 focus:outline-none"
+                className="flex w-full items-center justify-between gap-4 px-6 py-5 text-left text-sm font-bold text-slate-800 transition hover:bg-slate-50/70 focus:outline-none dark:text-slate-200 dark:hover:bg-slate-950/40"
               >
                 <span>{item.question}</span>
-                <ChevronDown
-                  className={`h-4 w-4 text-slate-400 transition-transform duration-200 ${activeFaq === index ? "rotate-180 text-blue-500" : ""
-                    }`}
-                />
+                <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-500 transition dark:bg-slate-800 dark:text-slate-400 ${activeFaq === index ? "rotate-180 bg-sky-100 text-sky-600 dark:bg-sky-500/15 dark:text-sky-300" : ""}`}>
+                  <ChevronDown className="h-3.5 w-3.5" />
+                </span>
               </button>
               {activeFaq === index && (
-                <div className="px-6 pb-5 pt-1 text-xs text-slate-500 dark:text-slate-400 leading-relaxed animate-in fade-in slide-in-from-top-1 duration-200">
+                <div className="px-6 pb-5 text-xs leading-relaxed text-slate-500 animate-in fade-in slide-in-from-top-1 duration-200 dark:text-slate-400">
                   {item.answer}
                 </div>
               )}
@@ -1198,85 +1193,84 @@ export default function Home() {
       </section>
 
       {/* Admin Module links footer section */}
-      <section className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-10 border-t border-slate-200/60 dark:border-slate-900">
-        <h2 className="text-xs font-bold uppercase tracking-widest text-slate-400 text-center mb-8">
-          ISP Admin Console Access Controls
-        </h2>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 max-w-4xl mx-auto">
-          <Link href="/admin/dashboard" className="group border border-slate-200/60 hover:border-blue-500 dark:border-slate-900 p-4 rounded-2xl bg-white dark:bg-slate-950/40 hover:shadow-lg transition duration-200">
-            <span className="flex items-center gap-2 text-sm font-bold text-slate-800 dark:text-slate-200 group-hover:text-blue-500">
-              <Activity className="h-4 w-4" /> Operations Dashboard
-            </span>
-            <p className="text-xs text-slate-500 mt-2">Manage router health, connection speed packages, and sync data.</p>
-          </Link>
+      <section className="mx-auto max-w-6xl px-4 pb-16 sm:px-6 lg:px-8">
+        <div className="rounded-[28px] border border-slate-200/70 bg-white p-6 dark:border-slate-800 dark:bg-slate-900 sm:p-8">
+          <h2 className="text-center text-[11px] font-bold uppercase tracking-[0.2em] text-slate-400">ISP Admin Console</h2>
+          <p className="mt-2 text-center text-xs text-slate-400">Quick access for staff accounts.</p>
+          <div className="mt-7 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <Link href="/admin/dashboard" className="group rounded-2xl border border-slate-200/70 p-4 transition hover:border-sky-300 hover:bg-sky-50/40 dark:border-slate-800 dark:hover:border-sky-500/40 dark:hover:bg-sky-500/5">
+              <span className="flex items-center gap-2 text-sm font-bold text-slate-800 group-hover:text-sky-600 dark:text-slate-200">
+                <Activity className="h-4 w-4" /> Operations Dashboard
+              </span>
+              <p className="mt-2 text-xs leading-relaxed text-slate-500">Manage router health, connection speed packages, and sync data.</p>
+            </Link>
 
-          <Link href="/admin/billing" className="group border border-slate-200/60 hover:border-blue-500 dark:border-slate-900 p-4 rounded-2xl bg-white dark:bg-slate-950/40 hover:shadow-lg transition duration-200">
-            <span className="flex items-center gap-2 text-sm font-bold text-slate-800 dark:text-slate-200 group-hover:text-blue-500">
-              <Receipt className="h-4 w-4" /> Billing Statements
-            </span>
-            <p className="text-xs text-slate-500 mt-2">Generate monthly invoices, track revenue collections and efficiency charts.</p>
-          </Link>
+            <Link href="/admin/billing" className="group rounded-2xl border border-slate-200/70 p-4 transition hover:border-sky-300 hover:bg-sky-50/40 dark:border-slate-800 dark:hover:border-sky-500/40 dark:hover:bg-sky-500/5">
+              <span className="flex items-center gap-2 text-sm font-bold text-slate-800 group-hover:text-sky-600 dark:text-slate-200">
+                <Receipt className="h-4 w-4" /> Billing Statements
+              </span>
+              <p className="mt-2 text-xs leading-relaxed text-slate-500">Generate monthly invoices, track revenue collections and efficiency charts.</p>
+            </Link>
 
-          <Link href="/admin/payments" className="group border border-slate-200/60 hover:border-blue-500 dark:border-slate-900 p-4 rounded-2xl bg-white dark:bg-slate-950/40 hover:shadow-lg transition duration-200">
-            <span className="flex items-center gap-2 text-sm font-bold text-slate-800 dark:text-slate-200 group-hover:text-blue-500">
-              <CreditCard className="h-4 w-4" /> Payments Approval
-            </span>
-            <p className="text-xs text-slate-500 mt-2">Verify references, approve GCash/Maya receipts, and enable PPPoE.</p>
-          </Link>
+            <Link href="/admin/payments" className="group rounded-2xl border border-slate-200/70 p-4 transition hover:border-sky-300 hover:bg-sky-50/40 dark:border-slate-800 dark:hover:border-sky-500/40 dark:hover:bg-sky-500/5">
+              <span className="flex items-center gap-2 text-sm font-bold text-slate-800 group-hover:text-sky-600 dark:text-slate-200">
+                <CreditCard className="h-4 w-4" /> Payments Approval
+              </span>
+              <p className="mt-2 text-xs leading-relaxed text-slate-500">Verify references, approve GCash/Maya receipts, and enable PPPoE.</p>
+            </Link>
 
-          <Link href="/admin/pppoe" className="group border border-slate-200/60 hover:border-blue-500 dark:border-slate-900 p-4 rounded-2xl bg-white dark:bg-slate-950/40 hover:shadow-lg transition duration-200">
-            <span className="flex items-center gap-2 text-sm font-bold text-slate-800 dark:text-slate-200 group-hover:text-blue-500">
-              <UserCheck className="h-4 w-4" /> Router PPPoE Sync
-            </span>
-            <p className="text-xs text-slate-500 mt-2">Review active sessions, sync PPPoE secrets, and manage status disconnects.</p>
-          </Link>
+            <Link href="/admin/pppoe" className="group rounded-2xl border border-slate-200/70 p-4 transition hover:border-sky-300 hover:bg-sky-50/40 dark:border-slate-800 dark:hover:border-sky-500/40 dark:hover:bg-sky-500/5">
+              <span className="flex items-center gap-2 text-sm font-bold text-slate-800 group-hover:text-sky-600 dark:text-slate-200">
+                <UserCheck className="h-4 w-4" /> Router PPPoE Sync
+              </span>
+              <p className="mt-2 text-xs leading-relaxed text-slate-500">Review active sessions, sync PPPoE secrets, and manage status disconnects.</p>
+            </Link>
+          </div>
         </div>
       </section>
 
-      {/* Visual Footer */}
-      <footer className="text-center text-xs text-slate-400 dark:text-slate-500 mt-16 pt-8 border-t border-slate-200/40 dark:border-slate-900">
-        <p>© 2026 Devcop IT Solution. All rights reserved. All connection APIs secure and synced.</p>
+      {/* Footer */}
+      <footer className="border-t border-slate-200/70 bg-white/70 dark:border-slate-800 dark:bg-slate-950">
+        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-3 px-4 py-8 text-xs text-slate-400 sm:flex-row sm:px-6 lg:px-8">
+          <div className="flex items-center gap-2">
+            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-sky-600 to-cyan-400 text-white">
+              <Network className="h-3.5 w-3.5" />
+            </div>
+            <span className="font-bold text-slate-600 dark:text-slate-300">Devcop IT Solution</span>
+          </div>
+          <p>© 2026 Devcop IT Solution. All rights reserved.</p>
+        </div>
       </footer>
     </main>
   );
 }
 
-function InfoTile({ label, value, sub, mono }: { label: string; value: string; sub?: string; mono?: boolean }) {
-  return (
-    <div className="bg-slate-50/50 dark:bg-slate-900/20 border border-slate-100/60 dark:border-slate-900/80 p-3.5 rounded-2xl">
-      <span className="text-slate-400 block mb-1 text-[11px]">{label}</span>
-      <span className={`font-bold text-slate-800 dark:text-slate-200 block text-xs ${mono ? "font-mono" : ""}`}>{value}</span>
-      {sub && <span className="text-[10px] text-slate-400 mt-0.5 block">{sub}</span>}
-    </div>
-  );
-}
-
 function FeatureCard({ icon, title, detail }: { icon: React.ReactNode; title: string; detail: string }) {
   return (
-    <div className="bg-white/70 dark:bg-slate-950/40 border border-slate-200/50 dark:border-slate-900 p-5 rounded-3xl hover:scale-[1.01] hover:shadow-md transition duration-200 text-left space-y-3">
-      <div className="h-10 w-10 rounded-2xl bg-slate-50 dark:bg-slate-900 flex items-center justify-center border border-slate-100 dark:border-slate-850">
+    <div className="rounded-3xl border border-slate-200/70 bg-white p-6 text-left shadow-sm transition duration-200 hover:-translate-y-0.5 hover:shadow-lg dark:border-slate-800 dark:bg-slate-900">
+      <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-slate-50 ring-1 ring-inset ring-slate-100 dark:bg-slate-950 dark:ring-slate-800">
         {icon}
       </div>
-      <h3 className="font-bold text-slate-900 dark:text-white text-sm">{title}</h3>
-      <p className="text-xs text-slate-550 dark:text-slate-400 leading-normal">{detail}</p>
+      <h3 className="mt-4 text-sm font-bold text-slate-900 dark:text-white">{title}</h3>
+      <p className="mt-1.5 text-xs leading-relaxed text-slate-500 dark:text-slate-400">{detail}</p>
     </div>
   );
 }
 
 function TestimonialCard({ name, role, quote, stars }: { name: string; role: string; quote: string; stars: number }) {
   return (
-    <div className="bg-white/60 dark:bg-slate-950/20 border border-slate-200/50 dark:border-slate-900 p-5 rounded-3xl text-left space-y-3 flex flex-col justify-between">
-      <div className="space-y-2">
+    <div className="flex flex-col justify-between gap-4 rounded-3xl border border-slate-200/70 bg-white p-6 text-left shadow-sm dark:border-slate-800 dark:bg-slate-900">
+      <div className="space-y-3">
         <div className="flex gap-0.5">
           {Array.from({ length: stars }).map((_, i) => (
             <Star key={i} className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
           ))}
         </div>
-        <p className="text-xs text-slate-600 dark:text-slate-350 italic leading-relaxed">"{quote}"</p>
+        <p className="text-xs italic leading-relaxed text-slate-600 dark:text-slate-300">&ldquo;{quote}&rdquo;</p>
       </div>
-      <div className="border-t border-slate-100 dark:border-slate-900/80 pt-3">
-        <span className="font-bold text-slate-800 dark:text-slate-200 text-xs block">{name}</span>
-        <span className="text-[10px] text-slate-400 block">{role}</span>
+      <div className="border-t border-slate-100 pt-4 dark:border-slate-800">
+        <span className="block text-xs font-bold text-slate-800 dark:text-slate-200">{name}</span>
+        <span className="block text-[10px] text-slate-400">{role}</span>
       </div>
     </div>
   );

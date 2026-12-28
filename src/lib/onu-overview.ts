@@ -10,6 +10,8 @@ import {
   normalizeSerial,
   readVsolOltBridgeSnapshot,
   readVsolOltSnapshot,
+  readVsolOnus,
+  readVsolPonTransceivers,
   type VsolOltSnapshot,
 } from "./vsol-olt";
 
@@ -67,6 +69,9 @@ export type OnuOverview = {
     macAddresses: string[];
     vlan: string | null;
     mappingMethod: "manual" | "pppoe_mac" | null;
+    napFdb: string | null;
+    napDetail: string | null;
+    distanceM: number | null;
   }>;
   events: Array<{
     id: string;
@@ -81,6 +86,14 @@ export type OnuOverview = {
     matchedCustomers: number;
     message: string;
   };
+  ponTransceivers: Array<{
+    pon: string;
+    temperatureC: number | null;
+    voltageV: number | null;
+    biasMa: number | null;
+    txPowerDbm: number | null;
+  }>;
+  ponTransceiversError: string | null;
 };
 
 function sum(values: number[]) {
@@ -100,12 +113,12 @@ async function runQuery(
     const { data, error } = await promise;
     if (error) {
       console.warn(`[ONU Overview] ${label} query failed:`, error.message ?? error);
-      return { rows: [] as Row[] };
+      return { rows: [] as Row[], error };
     }
-    return { rows: data ?? [] };
+    return { rows: data ?? [], error: null };
   } catch (error) {
     console.warn(`[ONU Overview] ${label} query threw:`, error);
-    return { rows: [] as Row[] };
+    return { rows: [] as Row[], error };
   }
 }
 
@@ -133,18 +146,32 @@ export async function collectOnuOverview(): Promise<OnuOverview> {
     Boolean(getSafeBridgeConfig()) ||
     Boolean(process.env.VSOL_OLT_HOST && process.env.VSOL_OLT_SNMP_COMMUNITY);
 
-  const [customersRes, devicesRes, sessionsResult, snapshotResult] = await Promise.all([
-    runQuery(
-      supabase
-        .from("customers")
-        .select(
-          "id, full_name, account_number, pppoe_username, status, olt_pon, olt_onu_id, olt_onu_serial, plans(plan_name, speed)",
-        )
-        .neq("status", "deleted")
-        .order("full_name", { ascending: true })
-        .limit(5000),
-      "customers",
-    ),
+  const [customersRes, devicesRes, sessionsResult, onuDbRes, splitterPortsRes, splittersRes, fdbsRes, snapshotResult] = await Promise.all([
+    (async () => {
+      const withSplitter = await runQuery(
+        supabase
+          .from("customers")
+          .select(
+            "id, full_name, account_number, pppoe_username, status, olt_pon, olt_onu_id, olt_onu_serial, splitter_port_id, plans(plan_name, speed)",
+          )
+          .neq("status", "deleted")
+          .order("full_name", { ascending: true })
+          .limit(5000),
+        "customers",
+      );
+      if (!withSplitter.error) return withSplitter;
+      return runQuery(
+        supabase
+          .from("customers")
+          .select(
+            "id, full_name, account_number, pppoe_username, status, olt_pon, olt_onu_id, olt_onu_serial, plans(plan_name, speed)",
+          )
+          .neq("status", "deleted")
+          .order("full_name", { ascending: true })
+          .limit(5000),
+        "customers (legacy columns)",
+      );
+    })(),
     runQuery(
       supabase
         .from("network_devices")
@@ -156,6 +183,27 @@ export async function collectOnuOverview(): Promise<OnuOverview> {
     getActivePPPoESessions()
       .then((sessions) => ({ ok: true as const, sessions }))
       .catch(() => ({ ok: false as const, sessions: [] })),
+    (async () => {
+      const withDistance = await runQuery(
+        supabase
+          .from("olt_onus")
+          .select("id, serial_number, pon_index, onu_index, distance_m"),
+        "olt_onus",
+      );
+      if (!withDistance.error) return withDistance;
+      return runQuery(
+        supabase.from("olt_onus").select("id, serial_number, pon_index, onu_index"),
+        "olt_onus (legacy columns)",
+      );
+    })(),
+    runQuery(
+      supabase
+        .from("fiber_splitter_ports")
+        .select("id, splitter_id, port_number, customer_id, onu_id"),
+      "fiber_splitter_ports",
+    ),
+    runQuery(supabase.from("fiber_splitters").select("id, code, fdb_id"), "fiber_splitters"),
+    runQuery(supabase.from("fiber_fdbs").select("id, code, name"), "fiber_fdbs"),
     (async (): Promise<{ snapshot: VsolOltSnapshot | null; source: "bridge" | "snmp" | null; error: string | null }> => {
       if (!oltConfigured) {
         return { snapshot: null, source: null, error: null };
@@ -180,8 +228,102 @@ export async function collectOnuOverview(): Promise<OnuOverview> {
 
   const customers = customersRes.rows;
   const sessions = sessionsResult.sessions;
+
+  // NAP / FDB lookup from the Fiber Map tables (Phase 1 migration 002).
+  type NapEntry = { napFdb: string; napDetail: string };
+  const fdbById = new Map<string, Row>();
+  for (const fdb of fdbsRes.rows) fdbById.set(String(fdb.id), fdb);
+  const splitterById = new Map<string, Row>();
+  for (const splitter of splittersRes.rows) splitterById.set(String(splitter.id), splitter);
+  const napByPortId = new Map<string, NapEntry>();
+  const napByCustomer = new Map<string, NapEntry>();
+  const napByOnuDbId = new Map<string, NapEntry>();
+  for (const port of splitterPortsRes.rows) {
+    const splitter = splitterById.get(String(port.splitter_id));
+    const fdb = splitter?.fdb_id ? fdbById.get(String(splitter.fdb_id)) : undefined;
+    if (!splitter && !fdb) continue;
+    const fdbCode = fdb?.code ? String(fdb.code) : null;
+    const fdbName = fdb?.name ? String(fdb.name) : null;
+    const napFdb = fdbCode
+      ? fdbName && fdbName !== fdbCode
+        ? `${fdbCode} · ${fdbName}`
+        : fdbCode
+      : `Splitter ${String(splitter?.code ?? "")}`;
+    const detail = `${String(splitter?.code ?? "Splitter")} port ${String(port.port_number ?? "?")}`;
+    const entry: NapEntry = { napFdb, napDetail: detail };
+    napByPortId.set(String(port.id), entry);
+    if (port.customer_id) napByCustomer.set(String(port.customer_id), entry);
+    if (port.onu_id) napByOnuDbId.set(String(port.onu_id), entry);
+  }
+  // Customers may point at a splitter port directly via splitter_port_id.
+  for (const customer of customers) {
+    if (!customer.splitter_port_id) continue;
+    const entry = napByPortId.get(String(customer.splitter_port_id));
+    if (entry) napByCustomer.set(String(customer.id), entry);
+  }
+  // Distance lookup from olt_onus (distance_m).
+  const distanceBySerial = new Map<string, number>();
+  const distanceByLocation = new Map<string, number>();
+  const onuDbIdBySerial = new Map<string, string>();
+  const onuDbIdByLocation = new Map<string, string>();
+  for (const row of onuDbRes.rows) {
+    const distance = typeof row.distance_m === "number" ? row.distance_m : null;
+    const serial = normalizeSerial(row.serial_number);
+    const location =
+      row.pon_index !== null && row.onu_index !== null
+        ? `${String(row.pon_index)}:${String(row.onu_index)}`
+        : null;
+    if (serial) {
+      onuDbIdBySerial.set(serial, String(row.id));
+      if (distance !== null) distanceBySerial.set(serial, distance);
+    }
+    if (location) {
+      onuDbIdByLocation.set(location, String(row.id));
+      if (distance !== null) distanceByLocation.set(location, distance);
+    }
+  }
+
   const snapshot = snapshotResult.snapshot;
   const onus = snapshot?.onus ?? [];
+
+  // An older remote bridge does not include PON transceiver readings. When the
+  // server can reach the OLT directly, read them from SNMP as a fallback.
+  let ponTransceivers = snapshot?.ponTransceivers ?? [];
+  let ponTransceiversError = snapshot?.ponTransceiversError ?? null;
+  const directOltConfigured = Boolean(
+    process.env.VSOL_OLT_HOST && process.env.VSOL_OLT_SNMP_COMMUNITY,
+  );
+  if (
+    snapshot &&
+    snapshotResult.source === "bridge" &&
+    !snapshot.ponTransceiversError &&
+    ponTransceivers.length === 0 &&
+    directOltConfigured
+  ) {
+    try {
+      ponTransceivers = await readVsolPonTransceivers(getVsolOltConfig());
+      ponTransceiversError = null;
+    } catch (error) {
+      ponTransceiversError = error instanceof Error ? error.message : String(error);
+    }
+  }
+  // The same older bridge may also lack ONU distance readings.
+  const directDistanceByIndex = new Map<string, number>();
+  if (
+    snapshot &&
+    snapshotResult.source === "bridge" &&
+    snapshot.onus.every((onu) => onu.distanceM === null) &&
+    directOltConfigured
+  ) {
+    try {
+      const directOnus = await readVsolOnus(getVsolOltConfig());
+      for (const onu of directOnus) {
+        if (onu.distanceM !== null) directDistanceByIndex.set(onu.index, onu.distanceM);
+      }
+    } catch {
+      // Keep distance empty when the direct SNMP read fails.
+    }
+  }
   const macLocations = new Map(snapshot?.macLocations ?? []);
 
   const unmappedCustomers = customers
@@ -254,6 +396,22 @@ export async function collectOnuOverview(): Promise<OnuOverview> {
         ? [pppoeMac, ...normalizedLearned]
         : normalizedLearned;
 
+    const onuDbId = serial
+      ? onuDbIdBySerial.get(serial) ?? onuDbIdByLocation.get(locationKey) ?? null
+      : onuDbIdByLocation.get(locationKey) ?? null;
+    const napEntry = customer
+      ? napByCustomer.get(String(customer.id)) ??
+        (onuDbId ? napByOnuDbId.get(onuDbId) : undefined)
+      : onuDbId
+        ? napByOnuDbId.get(onuDbId)
+        : undefined;
+    const distanceM =
+      directDistanceByIndex.get(onu.index) ??
+      onu.distanceM ??
+      (serial
+        ? distanceBySerial.get(serial) ?? distanceByLocation.get(locationKey) ?? null
+        : distanceByLocation.get(locationKey) ?? null);
+
     return {
       index: onu.index,
       serial: onu.serial,
@@ -270,6 +428,9 @@ export async function collectOnuOverview(): Promise<OnuOverview> {
       macAddresses,
       vlan: null,
       mappingMethod: manualCustomer || locationCustomer ? "manual" : macCustomer ? "pppoe_mac" : null,
+      napFdb: napEntry?.napFdb ?? null,
+      napDetail: napEntry?.napDetail ?? null,
+      distanceM,
     };
   });
 
@@ -408,5 +569,7 @@ export async function collectOnuOverview(): Promise<OnuOverview> {
       matchedCustomers: macMatches.size,
       message: macMatchingMessage,
     },
+    ponTransceivers,
+    ponTransceiversError,
   };
 }

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireAdminOrCron } from "@/src/lib/admin-auth";
 import { createSupabaseServerClient } from "@/src/lib/supabase";
 import { sendBillingReminder, type BillingReminderPayload } from "@/src/lib/brevo";
 import { sendBillingReminderSms, type BillingReminderSmsPayload } from "@/src/lib/httpsms";
@@ -12,16 +13,8 @@ const MONTH_NAMES = [
 ];
 
 export async function POST(req: NextRequest) {
-  const cronSecret = process.env.REMINDER_CRON_SECRET;
-  if (cronSecret && cronSecret !== "change_this_to_a_random_secret") {
-    const providedSecret =
-      req.nextUrl.searchParams.get("secret") ??
-      req.headers.get("x-cron-secret");
-
-    if (providedSecret !== cronSecret) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-  }
+  const denied = requireAdminOrCron(req, "REMINDER_CRON_SECRET");
+  if (denied) return denied;
 
   // Parse optional body params (channels override, daysBeforeDue)
   let bodyChannels: string[] | null = null;
@@ -250,15 +243,8 @@ export async function POST(req: NextRequest) {
 }
 
 export async function GET(req: NextRequest) {
-  const cronSecret = process.env.REMINDER_CRON_SECRET;
-  if (cronSecret && cronSecret !== "change_this_to_a_random_secret") {
-    const providedSecret =
-      req.nextUrl.searchParams.get("secret") ??
-      req.headers.get("x-cron-secret");
-    if (providedSecret !== cronSecret) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-  }
+  const denied = requireAdminOrCron(req, "REMINDER_CRON_SECRET");
+  if (denied) return denied;
 
   const queryDays = parseInt(req.nextUrl.searchParams.get("daysBeforeDue") ?? "", 10);
   const daysBeforeDue = (!isNaN(queryDays) && queryDays >= 1) ? queryDays : 3;

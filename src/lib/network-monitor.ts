@@ -55,6 +55,7 @@ export type MonitoringSnapshot = {
       onuId: string | null;
       rxPowerDbm: number | null;
       txPowerDbm: number | null;
+      distanceM: number | null;
     }>;
     macLocationsError: string | null;
   };
@@ -185,6 +186,7 @@ export async function collectMonitoringSnapshot(): Promise<MonitoringSnapshot> {
         onuId: onu.onuId,
         rxPowerDbm: onu.rxPowerDbm,
         txPowerDbm: onu.txPowerDbm,
+        distanceM: onu.distanceM,
       }));
       macLocationsError = snapshot.macLocationsError;
     } catch (error) {
@@ -406,23 +408,30 @@ export async function persistMonitoringSnapshot(snapshot: MonitoringSnapshot) {
     if (snapshot.olt.status === "online") {
       for (const onu of snapshot.olt.onus) {
         const serial = onu.serial ? normalizeSerial(onu.serial) : null;
-        const { error } = await supabase
+        const baseRow = {
+          olt_device_id: oltDevice.id,
+          serial_number: serial,
+          mac_address: onu.macAddress,
+          pon_index: onu.pon,
+          onu_index: onu.onuId,
+          status: "unknown",
+          rx_power: onu.rxPowerDbm,
+          tx_power: onu.txPowerDbm,
+          last_seen: now,
+          updated_at: now,
+        };
+        const upsertOptions = {
+          onConflict: "olt_device_id,pon_index,onu_index",
+          ignoreDuplicates: false,
+        } as const;
+        let { error } = await supabase
           .from("olt_onus")
-          .upsert(
-            {
-              olt_device_id: oltDevice.id,
-              serial_number: serial,
-              mac_address: onu.macAddress,
-              pon_index: onu.pon,
-              onu_index: onu.onuId,
-              status: "unknown",
-              rx_power: onu.rxPowerDbm,
-              tx_power: onu.txPowerDbm,
-              last_seen: now,
-              updated_at: now,
-            },
-            { onConflict: "olt_device_id,pon_index,onu_index", ignoreDuplicates: false },
-          );
+          .upsert({ ...baseRow, distance_m: onu.distanceM }, upsertOptions);
+        // distance_m comes from migration 001; keep syncing without it until
+        // the migration is applied.
+        if (error && (error.code === "42703" || error.code === "PGRST204")) {
+          ({ error } = await supabase.from("olt_onus").upsert(baseRow, upsertOptions));
+        }
         if (error) throw new Error(`Failed to persist ONU ${onu.index}: ${error.message}`);
       }
 

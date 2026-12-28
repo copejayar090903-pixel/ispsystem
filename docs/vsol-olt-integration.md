@@ -35,6 +35,8 @@ Configure optional values only when the OLT requires different SNMP settings:
 | `VSOL_OLT_SERIAL_OID` | No | VSOL GPON serial OID | Serial-number table OID. |
 | `VSOL_OLT_RX_POWER_OID` | No | VSOL GPON Rx OID | ONU receive-power table OID. |
 | `VSOL_OLT_TX_POWER_OID` | No | VSOL GPON Tx OID | ONU transmit-power table OID. |
+| `VSOL_OLT_DISTANCE_OID` | No | VSOL GPON RTT distance OID | ONU distance table OID, in meters. |
+| `VSOL_OLT_PON_TRANSCEIVER_OID` | No | VSOL PON transceiver table | PON port temperature, voltage, bias and transmit power table. |
 | `VSOL_OLT_LAN_MAC_TABLE_ROOT` | No | VSOL GPON learned-MAC table root | Parent OID containing learned LAN MAC entries and ONU locations. |
 
 The default VSOL GPON OIDs are:
@@ -44,6 +46,8 @@ The default VSOL GPON OIDs are:
 | ONU serial | `1.3.6.1.4.1.37950.1.1.6.1.1.2.1.5` |
 | ONU Tx power | `1.3.6.1.4.1.37950.1.1.6.1.1.3.1.6` |
 | ONU Rx power | `1.3.6.1.4.1.37950.1.1.6.1.1.3.1.7` |
+| ONU distance | `1.3.6.1.4.1.37950.1.1.6.1.1.12.1.3` |
+| PON transceiver (temperature, voltage, bias, Tx power) | `1.3.6.1.4.1.37950.1.1.5.10.13.1.1` |
 
 Complete these steps before opening the readings page:
 

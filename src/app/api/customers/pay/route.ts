@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { requireAdmin } from "@/src/lib/admin-auth";
 import { createSupabaseServerClient } from "@/src/lib/supabase";
 import { changePPPoEProfile, disconnectPPPoE } from "@/src/lib/mikrotik";
 import { cache } from "@/src/lib/redis";
@@ -7,6 +8,8 @@ import { writeLog } from "@/src/lib/activity-log";
 export const runtime = "nodejs";
 
 export async function POST(request: Request) {
+  const denied = requireAdmin(request);
+  if (denied) return denied;
   try {
     const { username } = (await request.json()) as { username?: string };
 
