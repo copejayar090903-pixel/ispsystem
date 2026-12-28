@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { requireAdmin } from "@/src/lib/admin-auth";
 import { getPPPoESecrets, MikrotikError } from "@/src/lib/mikrotik";
 
 export const runtime = "nodejs";
@@ -13,7 +14,9 @@ function mikrotikErrorResponse(error: unknown) {
   return NextResponse.json({ error: "Failed to fetch PPPoE accounts." }, { status: 500 });
 }
 
-export async function GET() {
+export async function GET(request: Request) {
+  const denied = requireAdmin(request);
+  if (denied) return denied;
   try {
     const accounts = await getPPPoESecrets();
 

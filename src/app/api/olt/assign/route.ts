@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { requireAdmin } from "@/src/lib/admin-auth";
 import { cache } from "@/src/lib/redis";
 import { createSupabaseServerClient } from "@/src/lib/supabase";
 import {
@@ -14,6 +15,8 @@ export const runtime = "nodejs";
 export const maxDuration = 60;
 
 export async function POST(request: Request) {
+  const denied = requireAdmin(request);
+  if (denied) return denied;
   try {
     const body = (await request.json()) as {
       customerId?: unknown;

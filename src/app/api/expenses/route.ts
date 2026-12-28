@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireAdmin } from "@/src/lib/admin-auth";
 import { createSupabaseServerClient } from "@/src/lib/supabase";
 
 export const runtime = "nodejs";
@@ -6,6 +7,8 @@ export const dynamic = "force-dynamic";
 
 // GET /api/expenses — List all expenses, optionally filtered by year/month
 export async function GET(req: NextRequest) {
+  const denied = requireAdmin(req);
+  if (denied) return denied;
   try {
     const supabase = createSupabaseServerClient();
     const { searchParams } = req.nextUrl;
@@ -37,6 +40,8 @@ export async function GET(req: NextRequest) {
 
 // POST /api/expenses — Create a new expense
 export async function POST(req: NextRequest) {
+  const denied = requireAdmin(req);
+  if (denied) return denied;
   try {
     const supabase = createSupabaseServerClient();
     const body = await req.json();
@@ -101,6 +106,8 @@ export async function POST(req: NextRequest) {
 
 // DELETE /api/expenses — Delete an expense by id (passed as query param)
 export async function DELETE(req: NextRequest) {
+  const denied = requireAdmin(req);
+  if (denied) return denied;
   try {
     const supabase = createSupabaseServerClient();
     const id = req.nextUrl.searchParams.get("id");

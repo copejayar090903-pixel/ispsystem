@@ -1,10 +1,13 @@
 import { NextResponse } from "next/server";
+import { requireAdmin } from "@/src/lib/admin-auth";
 import { getActivePPPoESessions, MikrotikError } from "@/src/lib/mikrotik";
 
 // Force Next.js dev compilation trigger
 export const runtime = "nodejs";
 
-export async function GET() {
+export async function GET(request: Request) {
+  const denied = requireAdmin(request);
+  if (denied) return denied;
   try {
     const sessions = await getActivePPPoESessions();
 

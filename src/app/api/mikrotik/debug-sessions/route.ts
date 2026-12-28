@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { requireAdmin } from "@/src/lib/admin-auth";
 import { connectMikrotik } from "@/src/lib/mikrotik";
 
 export const runtime = "nodejs";
@@ -8,7 +9,9 @@ export const runtime = "nodejs";
  * so we can see exactly what field names and values are returned.
  * Visit: /api/mikrotik/debug-sessions
  */
-export async function GET() {
+export async function GET(request: Request) {
+  const denied = requireAdmin(request);
+  if (denied) return denied;
   try {
     const conn = await connectMikrotik();
 

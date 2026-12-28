@@ -97,6 +97,9 @@ async function handleSendReminders() {
       headers: {
         "Content-Type": "application/json",
         // Pass enabled channels in body
+        ...(process.env.CRON_SECRET
+          ? { Authorization: `Bearer ${process.env.CRON_SECRET}` }
+          : {}),
         ...(process.env.REMINDER_CRON_SECRET
           ? { "x-cron-secret": process.env.REMINDER_CRON_SECRET }
           : {}),

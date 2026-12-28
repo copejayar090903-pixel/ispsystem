@@ -4,6 +4,8 @@ export const VSOL_OIDS = {
   serial: "1.3.6.1.4.1.37950.1.1.6.1.1.2.1.5",
   txPower: "1.3.6.1.4.1.37950.1.1.6.1.1.3.1.6",
   rxPower: "1.3.6.1.4.1.37950.1.1.6.1.1.3.1.7",
+  distance: "1.3.6.1.4.1.37950.1.1.6.1.1.12.1.3",
+  ponTransceiverRoot: "1.3.6.1.4.1.37950.1.1.5.10.13.1.1",
   lanMacTableRoot: "1.3.6.1.4.1.37950.1.1.5.10.3.12.1.1",
 } as const;
 
@@ -17,6 +19,8 @@ export type VsolOltConfig = {
     serial: string;
     txPower: string;
     rxPower: string;
+    distance: string;
+    ponTransceiverRoot: string;
     lanMacTableRoot: string;
   };
 };
@@ -28,6 +32,7 @@ export type OltOnu = {
   onuId: string | null;
   rxPowerDbm: number | null;
   txPowerDbm: number | null;
+  distanceM: number | null;
 };
 
 export type CustomerOnuMapping = {
@@ -57,11 +62,21 @@ export type CustomerOnuMacMatch = {
   macAddress: string;
 };
 
+export type PonTransceiver = {
+  pon: string;
+  temperatureC: number | null;
+  voltageV: number | null;
+  biasMa: number | null;
+  txPowerDbm: number | null;
+};
+
 export type VsolOltSnapshot = {
   capturedAt: string;
   onus: OltOnu[];
   macLocations: Array<[string, VsolOnuLocation[]]>;
   macLocationsError: string | null;
+  ponTransceivers: PonTransceiver[];
+  ponTransceiversError: string | null;
 };
 
 function readPositiveNumber(name: string, fallback: number): number {
@@ -122,6 +137,11 @@ export function getVsolOltConfig(): VsolOltConfig {
       serial: readOid("VSOL_OLT_SERIAL_OID", VSOL_OIDS.serial),
       txPower: readOid("VSOL_OLT_TX_POWER_OID", VSOL_OIDS.txPower),
       rxPower: readOid("VSOL_OLT_RX_POWER_OID", VSOL_OIDS.rxPower),
+      distance: readOid("VSOL_OLT_DISTANCE_OID", VSOL_OIDS.distance),
+      ponTransceiverRoot: readOid(
+        "VSOL_OLT_PON_TRANSCEIVER_OID",
+        VSOL_OIDS.ponTransceiverRoot,
+      ),
       lanMacTableRoot: readOid(
         "VSOL_OLT_LAN_MAC_TABLE_ROOT",
         VSOL_OIDS.lanMacTableRoot,
@@ -163,6 +183,61 @@ export function parseOpticalPowerDbm(value: string | null, scale: number): numbe
     return Math.round(raw * 100) / 100;
   }
   return Math.round(raw * scale * 100) / 100;
+}
+
+export function parseDistanceMeters(value: string | null): number | null {
+  if (value === null) return null;
+  const text = value.trim();
+  if (!/^[+-]?\d+(?:\.\d+)?$/.test(text)) return null;
+  const raw = Number(text);
+  // The OLT reports 0 when the ONU is offline or has no ranging value.
+  if (!Number.isFinite(raw) || raw <= 0) return null;
+  return Math.round(raw * 100) / 100;
+}
+
+function parseTransceiverNumber(value: string | null): number | null {
+  if (value === null) return null;
+  const match = value.trim().match(/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)/);
+  if (!match) return null;
+  const raw = Number(match[0]);
+  // The OLT reports 0 when the port has no transceiver reading.
+  if (!Number.isFinite(raw) || raw === 0) return null;
+  return Math.round(raw * 1000) / 1000;
+}
+
+// ponTransceiverEntry columns: 1 PON index, 2 temperature (C), 3 voltage (V),
+// 4 bias current (mA), 5 transmit power (dBm).
+export function parsePonTransceivers(
+  entries: ReadonlyMap<string, string | null>,
+): PonTransceiver[] {
+  const byPon = new Map<
+    string,
+    { temperatureC: number | null; voltageV: number | null; biasMa: number | null; txPowerDbm: number | null }
+  >();
+  for (const [index, value] of entries) {
+    const separator = index.indexOf(".");
+    if (separator <= 0) continue;
+    const column = index.slice(0, separator);
+    const pon = index.slice(separator + 1);
+    if (!/^\d+$/.test(pon)) continue;
+    if (column !== "2" && column !== "3" && column !== "4" && column !== "5") continue;
+    const reading = parseTransceiverNumber(value);
+    if (reading === null) continue;
+    const row = byPon.get(pon) ?? {
+      temperatureC: null,
+      voltageV: null,
+      biasMa: null,
+      txPowerDbm: null,
+    };
+    if (column === "2") row.temperatureC = reading;
+    else if (column === "3") row.voltageV = reading;
+    else if (column === "4") row.biasMa = reading;
+    else row.txPowerDbm = reading;
+    byPon.set(pon, row);
+  }
+  return Array.from(byPon, ([pon, row]) => ({ pon, ...row })).sort((a, b) =>
+    a.pon.localeCompare(b.pon, undefined, { numeric: true }),
+  );
 }
 
 function oidIndex(base: string, oid: string): string | null {
@@ -563,6 +638,24 @@ export async function readVsolLanMacLocations(
   }
 }
 
+export async function readVsolPonTransceivers(
+  config: VsolOltConfig,
+): Promise<PonTransceiver[]> {
+  const session = snmp.createSession(config.host, config.community, {
+    version: config.version,
+    port: config.port,
+    timeout: 12000,
+    retries: 1,
+  });
+
+  try {
+    const entries = await walkSubtree(session, config.oids.ponTransceiverRoot);
+    return parsePonTransceivers(entries);
+  } finally {
+    session.close();
+  }
+}
+
 export async function readVsolOnus(config: VsolOltConfig): Promise<OltOnu[]> {
   const session = snmp.createSession(config.host, config.community, {
     version: config.version,
@@ -577,11 +670,19 @@ export async function readVsolOnus(config: VsolOltConfig): Promise<OltOnu[]> {
     const serials = await walkSubtree(session, config.oids.serial);
     const rxValues = await walkSubtree(session, config.oids.rxPower);
     const txValues = await walkSubtree(session, config.oids.txPower);
+    // Distance is optional: an OLT firmware may not have the RTT table.
+    let distanceValues = new Map<string, string | null>();
+    try {
+      distanceValues = await walkSubtree(session, config.oids.distance);
+    } catch {
+      distanceValues = new Map();
+    }
 
     const indices = new Set([
       ...serials.keys(),
       ...rxValues.keys(),
       ...txValues.keys(),
+      ...distanceValues.keys(),
     ]);
 
     return Array.from(indices, (index) => {
@@ -598,6 +699,7 @@ export async function readVsolOnus(config: VsolOltConfig): Promise<OltOnu[]> {
           txValues.get(index) ?? null,
           config.powerScale,
         ),
+        distanceM: parseDistanceMeters(distanceValues.get(index) ?? null),
       };
     });
   } finally {
@@ -616,12 +718,21 @@ export async function readVsolOltSnapshot(
   } catch (error) {
     macLocationsError = errorMessage(error);
   }
+  let ponTransceivers: PonTransceiver[] = [];
+  let ponTransceiversError: string | null = null;
+  try {
+    ponTransceivers = await readVsolPonTransceivers(config);
+  } catch (error) {
+    ponTransceiversError = errorMessage(error);
+  }
 
   return {
     capturedAt: new Date().toISOString(),
     onus,
     macLocations,
     macLocationsError,
+    ponTransceivers,
+    ponTransceiversError,
   };
 }
 
@@ -649,6 +760,7 @@ export function parseVsolOltSnapshot(value: unknown): VsolOltSnapshot {
     }
 
     const onu = value as Record<string, unknown>;
+    const distanceM = onu.distanceM === undefined ? null : onu.distanceM;
     if (
       typeof onu.index !== "string" ||
       !/^\d+(?:\.\d+)*$/.test(onu.index) ||
@@ -656,7 +768,8 @@ export function parseVsolOltSnapshot(value: unknown): VsolOltSnapshot {
       !isNullableString(onu.pon) ||
       !isNullableString(onu.onuId) ||
       !isNullableFiniteNumber(onu.rxPowerDbm) ||
-      !isNullableFiniteNumber(onu.txPowerDbm)
+      !isNullableFiniteNumber(onu.txPowerDbm) ||
+      !isNullableFiniteNumber(distanceM)
     ) {
       throw new Error("The local OLT connector returned an invalid ONU entry.");
     }
@@ -668,6 +781,7 @@ export function parseVsolOltSnapshot(value: unknown): VsolOltSnapshot {
       onuId: onu.onuId,
       rxPowerDbm: onu.rxPowerDbm,
       txPowerDbm: onu.txPowerDbm,
+      distanceM,
     };
   });
 
@@ -697,11 +811,45 @@ export function parseVsolOltSnapshot(value: unknown): VsolOltSnapshot {
     return [mac, locations];
   });
 
+  const rawTransceivers = snapshot.ponTransceivers ?? [];
+  if (!Array.isArray(rawTransceivers)) {
+    throw new Error("The local OLT connector returned an invalid snapshot.");
+  }
+  const rawTransceiversError = snapshot.ponTransceiversError ?? null;
+  if (!isNullableString(rawTransceiversError)) {
+    throw new Error("The local OLT connector returned an invalid snapshot.");
+  }
+  const ponTransceivers = rawTransceivers.map((value): PonTransceiver => {
+    if (!value || typeof value !== "object") {
+      throw new Error("The local OLT connector returned an invalid PON entry.");
+    }
+    const pon = value as Record<string, unknown>;
+    if (
+      typeof pon.pon !== "string" ||
+      !/^\d+$/.test(pon.pon) ||
+      !isNullableFiniteNumber(pon.temperatureC) ||
+      !isNullableFiniteNumber(pon.voltageV) ||
+      !isNullableFiniteNumber(pon.biasMa) ||
+      !isNullableFiniteNumber(pon.txPowerDbm)
+    ) {
+      throw new Error("The local OLT connector returned an invalid PON entry.");
+    }
+    return {
+      pon: pon.pon,
+      temperatureC: pon.temperatureC,
+      voltageV: pon.voltageV,
+      biasMa: pon.biasMa,
+      txPowerDbm: pon.txPowerDbm,
+    };
+  });
+
   return {
     capturedAt: snapshot.capturedAt,
     onus,
     macLocations,
     macLocationsError: snapshot.macLocationsError,
+    ponTransceivers,
+    ponTransceiversError: rawTransceiversError,
   };
 }
 

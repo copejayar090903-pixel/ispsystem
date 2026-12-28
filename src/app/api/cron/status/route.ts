@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireAdminOrCron } from "@/src/lib/admin-auth";
 import { createSupabaseServerClient } from "@/src/lib/supabase";
 
 export const runtime = "nodejs";
@@ -11,7 +12,9 @@ export const runtime = "nodejs";
  * - The configured cron schedule
  * - Whether CRON_SECRET is configured
  */
-export async function GET(_req: NextRequest) {
+export async function GET(req: NextRequest) {
+  const denied = requireAdminOrCron(req);
+  if (denied) return denied;
   try {
     const supabase = createSupabaseServerClient();
     const now = new Date();

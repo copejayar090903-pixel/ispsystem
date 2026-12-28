@@ -1,9 +1,12 @@
 import { NextResponse } from "next/server";
+import { requireAdmin } from "@/src/lib/admin-auth";
 import { disconnectPPPoE, MikrotikError } from "@/src/lib/mikrotik";
 
 export const runtime = "nodejs";
 
 export async function POST(request: Request) {
+  const denied = requireAdmin(request);
+  if (denied) return denied;
   try {
     const { username } = (await request.json()) as { username?: string };
 

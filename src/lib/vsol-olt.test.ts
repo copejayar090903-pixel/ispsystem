@@ -6,7 +6,9 @@ import {
   matchCustomersByPppoeMac,
   matchOnuForCustomer,
   normalizeMacAddress,
+  parseDistanceMeters,
   parseOpticalPowerDbm,
+  parsePonTransceivers,
   parseVsolOltSnapshot,
   parseVsolLanMacLocations,
   type OltOnu,
@@ -20,6 +22,7 @@ const onus: OltOnu[] = [
     onuId: "4",
     rxPowerDbm: -21.4,
     txPowerDbm: 2.1,
+    distanceM: 1250,
   },
   {
     index: "1.5",
@@ -28,6 +31,7 @@ const onus: OltOnu[] = [
     onuId: "5",
     rxPowerDbm: -22.1,
     txPowerDbm: 2.3,
+    distanceM: null,
   },
 ];
 
@@ -82,6 +86,35 @@ test("parses VSOL optical power strings and scaled integer readings", () => {
   assert.equal(parseOpticalPowerDbm("2.69 dBm", 0.1), 2.69);
   assert.equal(parseOpticalPowerDbm("208", 0.1), 20.8);
   assert.equal(parseOpticalPowerDbm("not available", 0.1), null);
+});
+
+test("parses VSOL ONU distance in meters and ignores zero", () => {
+  assert.equal(parseDistanceMeters("1250"), 1250);
+  assert.equal(parseDistanceMeters("0"), null);
+  assert.equal(parseDistanceMeters("not available"), null);
+  assert.equal(parseDistanceMeters(null), null);
+});
+
+test("parses PON transceiver temperature, voltage, bias and transmit power", () => {
+  // Keys are the OID part after the transceiver table root (column.pon).
+  const entries = new Map([
+    ["1.1", "1"],
+    ["2.1", "36.738"],
+    ["3.1", "3.362"],
+    ["4.1", "7.632"],
+    ["5.1", "7.648"],
+    ["2.2", "0"],
+  ]);
+
+  const rows = parsePonTransceivers(entries);
+  assert.equal(rows.length, 1);
+  assert.deepEqual(rows[0], {
+    pon: "1",
+    temperatureC: 36.738,
+    voltageV: 3.362,
+    biasMa: 7.632,
+    txPowerDbm: 7.648,
+  });
 });
 
 test("validates and normalizes a local OLT snapshot", () => {
@@ -160,6 +193,7 @@ test("matches the customer-tab MAC to its VSOL PON and ONU row", () => {
     onuId: "23",
     rxPowerDbm: -20.5,
     txPowerDbm: 2.4,
+    distanceM: null,
   };
   const matches = matchCustomersByPppoeMac(
     [{

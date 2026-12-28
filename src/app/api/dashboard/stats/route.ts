@@ -1,11 +1,14 @@
 import { NextResponse } from "next/server";
+import { requireAdmin } from "@/src/lib/admin-auth";
 import { createSupabaseServerClient } from "@/src/lib/supabase";
 import { getActivePPPoESessions } from "@/src/lib/mikrotik";
 import { cache } from "@/src/lib/redis";
 
 export const runtime = "nodejs";
 
-export async function GET() {
+export async function GET(request: Request) {
+  const denied = requireAdmin(request);
+  if (denied) return denied;
   try {
     const cacheKey = "dashboard:stats";
     const cachedData = await cache.get<any>(cacheKey);

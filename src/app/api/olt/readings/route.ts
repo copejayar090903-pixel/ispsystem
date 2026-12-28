@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { requireAdmin } from "@/src/lib/admin-auth";
 import { getActivePPPoESessions } from "@/src/lib/mikrotik";
 import { createSupabaseServerClient } from "@/src/lib/supabase";
 import {
@@ -18,7 +19,9 @@ import {
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
-export async function GET() {
+export async function GET(request: Request) {
+  const denied = requireAdmin(request);
+  if (denied) return denied;
   try {
     const viaBridge = Boolean(getVsolOltBridgeConfig());
     const snapshot = viaBridge
@@ -32,6 +35,8 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+  const denied = requireAdmin(request);
+  if (denied) return denied;
   let body: unknown;
   try {
     body = await request.json();

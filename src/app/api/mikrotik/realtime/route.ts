@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { requireAdmin } from "@/src/lib/admin-auth";
 import {
   getActivePPPoESessions,
   getSystemResource,
@@ -22,7 +23,9 @@ export const runtime = "nodejs";
  *
  * Traffic throughput is calculated client-side by diffing consecutive byte counters.
  */
-export async function GET() {
+export async function GET(request: Request) {
+  const denied = requireAdmin(request);
+  if (denied) return denied;
   const timestamp = new Date().toISOString();
 
   try {
